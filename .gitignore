@@ -1,0 +1,26 @@
+# Pipeline outputs and data (never commit these)
+data/
+results/
+results_test/
+logs/
+logs_test/
+*.h5ad
+*.h5ad.part
+*.h5
+*.parquet
+
+# Snakemake
+.snakemake/
+slurm-*.out
+
+# Python
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+*.egg-info/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

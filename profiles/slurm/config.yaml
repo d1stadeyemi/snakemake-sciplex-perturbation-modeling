@@ -1,0 +1,27 @@
+# Snakemake profile for SLURM (snakemake-executor-plugin-slurm 2.8).
+# >>> HPC SETTINGS: edit slurm_account, slurm_partition and qos for your cluster. <<<
+# Defaults below are for UTK ISAAC-NG, where each partition has a QOS of the
+# same name and a 24 h limit (campus, campus-bigmem, short=3 h, long=6 days).
+
+executor: slurm
+jobs: 50
+software-deployment-method: conda
+conda-frontend: conda
+latency-wait: 120
+rerun-incomplete: true
+keep-going: true
+printshellcmds: true
+show-failed-logs: true
+
+default-resources:
+  slurm_account: "acf-utk0009"
+  slurm_partition: "condo-rmccord"
+  qos: "condo"
+  mem_mb: 4000
+  runtime: 60                        # minutes
+  cpus_per_task: 1
+
+# Per-rule overrides. Memory-heavy rules from later stages go to campus-bigmem.
+set-resources:
+  inspect_dataset:
+    mem_mb: 32000

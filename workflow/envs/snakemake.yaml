@@ -1,0 +1,11 @@
+# Launcher environment: Snakemake and its SLURM executor.
+# Created automatically by run_pipeline.sh on first use.
+name: sciplex-snakemake
+channels:
+  - conda-forge
+  - bioconda
+  - nodefaults
+dependencies:
+  - python=3.12
+  - snakemake-minimal=9.27
+  - snakemake-executor-plugin-slurm=2.8

@@ -1,0 +1,29 @@
+# sciplex-dose-response
+# Dose-dependent single-cell transcriptional responses to 188 compounds (sci-Plex3).
+#
+# Run everything on SLURM with one command from the repo root:
+#   sbatch run_pipeline.sh
+# Quick test on the small pilot dataset:
+#   sbatch run_pipeline.sh --configfile config/config_test.yaml
+
+from snakemake.utils import min_version
+
+min_version("9.0")
+
+
+# Load the default config only when none is given on the command line.
+# A --configfile is merged into an already loaded config, which would mix the
+# test datasets into the full ones.
+if not config:
+
+    configfile: "config/config.yaml"
+
+
+include: "rules/common.smk"
+include: "rules/data.smk"
+
+
+rule all:
+    input:
+        all_targets(),
+    default_target: True

@@ -1,0 +1,17 @@
+# Fast test configuration: the small sci-Plex2 pilot (A549, 4 compounds, 7 doses).
+# Checks that environments, SLURM submission and every rule work end to end.
+#   sbatch run_pipeline.sh --configfile config/config_test.yaml
+
+paths:
+  data: data
+  results: results_test
+  logs: logs_test
+
+datasets:
+  srivatsan_2020_sciplex2:
+    url: https://exampledata.scverse.org/pertpy/srivatsan_2020_sciplex2.h5ad
+    description: sci-Plex2 pilot (Srivatsan et al. 2020), scPerturb-harmonized
+
+inspect:
+  n_sample_cells: 2000
+  seed: 0

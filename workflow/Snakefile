@@ -1,4 +1,4 @@
-# sciplex-dose-response
+# snakemake-sciplex-perturbation-modeling
 # Dose-dependent single-cell transcriptional responses to 188 compounds (sci-Plex3).
 #
 # Run everything on SLURM with one command from the repo root:

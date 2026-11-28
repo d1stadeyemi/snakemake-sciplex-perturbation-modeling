@@ -31,6 +31,14 @@ except ImportError:  # anndata 0.10
     from anndata.experimental import read_elem, sparse_dataset
 
 CELL_LINES = ["A549", "K562", "MCF7"]
+
+
+def as_text(s):
+    """Column as plain Python strings with missing values dropped.
+
+    pandas 3 keeps missing values as NaN under astype(str), so drop them first.
+    """
+    return s.dropna().map(str)
 SMILES_RE = re.compile(r"^[A-Za-z0-9@+\-\[\]\(\)=#\\/%.]+$")
 
 
@@ -136,7 +144,7 @@ def guess_roles(obs):
         return [c for c in obs.columns if pred(c)]
 
     roles["cell_line"] = first(
-        lambda c: obs[c].astype(str).isin(CELL_LINES).mean() > 0.5
+        lambda c: as_text(obs[c]).isin(CELL_LINES).mean() > 0.5
         or any(k in lower[c] for k in ["cell_line", "cell_type", "cellline"])
     )
     roles["compound"] = first(
@@ -156,8 +164,12 @@ def guess_roles(obs):
             smiles_cols.append(c)
             continue
         if is_text(obs[c]):
-            vals = pd.Series(obs[c].astype(str).unique()[:200])
-            hits = vals.str.len().gt(8) & vals.apply(lambda v: bool(SMILES_RE.match(v))) & vals.str.contains(r"[=\(]")
+            vals = pd.Series(as_text(obs[c]).unique()[:200], dtype=object)
+            if vals.empty:
+                continue
+            hits = (vals.str.len().gt(8)
+                    & vals.map(lambda v: bool(SMILES_RE.match(v)))
+                    & vals.str.contains(r"[=\(]", na=False))
             if hits.mean() > 0.5:
                 smiles_cols.append(c)
     roles["smiles"] = smiles_cols
@@ -264,7 +276,7 @@ def main():
     # Per-condition design table, if roles are unambiguous enough
     design_cols = [roles[r][0] for r in ["cell_line", "compound", "dose", "replicate"] if roles[r]]
     if len(design_cols) >= 2:
-        cond = obs.groupby(design_cols, observed=True).size().rename("n_cells").reset_index()
+        cond = obs.groupby(design_cols, observed=True, dropna=False).size().rename("n_cells").reset_index()
         cond.to_csv(outdir / "conditions.tsv", sep="\t", index=False)
         report.append(f"## Conditions grouped by {design_cols}")
         report.append(f"n groups = {len(cond)}; cells per group median = {cond.n_cells.median():.0f}, "
@@ -272,7 +284,7 @@ def main():
         if roles["cell_line"]:
             cl = roles["cell_line"][0]
             for line in CELL_LINES:
-                sub = obs[obs[cl].astype(str) == line]
+                sub = obs[obs[cl].astype(object).map(str).eq(line)]
                 if len(sub) == 0:
                     continue
                 msg = f"- {line}: {len(sub)} cells"
@@ -288,12 +300,11 @@ def main():
 
     # Vehicle and HDAC labels as a quick sanity check of compound naming
     if roles["compound"]:
-        comp = obs[roles["compound"][0]].astype(str)
-        names = pd.Series(comp.unique())
+        names = pd.Series(as_text(obs[roles["compound"][0]]).unique(), dtype=object)
         report.append("## Compound naming checks")
-        report.append(f"vehicle-like labels: {names[names.str.contains('vehicle|dmso|control|ethanol', case=False)].tolist()}")
+        report.append(f"vehicle-like labels: {names[names.str.contains('vehicle|dmso|control|ethanol', case=False, na=False)].tolist()}")
         for probe in ["vorinostat", "SAHA", "trametinib", "triamcinolone", "bosutinib", "dexamethasone"]:
-            report.append(f"'{probe}' matches: {names[names.str.contains(probe, case=False)].tolist()}")
+            report.append(f"'{probe}' matches: {names[names.str.contains(probe, case=False, na=False)].tolist()}")
         report.append("")
 
     for df, name in [(obs, "obs.parquet"), (var, "var.parquet")]:

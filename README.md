@@ -1,4 +1,4 @@
-# sciplex-dose-response
+# snakemake-sciplex-perturbation-modeling
 
 Dose-dependent single-cell transcriptional responses to 188 compounds, using the public sci-Plex3 screen (Srivatsan et al., *Science* 2020). The pipeline models how gene expression changes with dose, links those changes to cellular stress pathways and to a cell-count-based viability estimate, and benchmarks models that predict responses to compounds held out from training.
 
@@ -12,8 +12,8 @@ The whole analysis runs from one command on a SLURM cluster. All software is ins
 
 1. Clone the repository.
    ```bash
-   git clone https://github.com/d1stadeyemi/sciplex-dose-response.git
-   cd sciplex-dose-response
+   git clone https://github.com/d1stadeyemi/snakemake-sciplex-perturbation-modeling.git
+   cd snakemake-sciplex-perturbation-modeling
    ```
 2. Enter your cluster details (account, partition, QOS) in two places, both marked `HPC SETTINGS`:
    - the `#SBATCH` header of `run_pipeline.sh`

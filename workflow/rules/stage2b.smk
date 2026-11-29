@@ -31,7 +31,7 @@ rule pseudobulk:
 
 
 rule viability:
-    """Cell-count viability per compound and dose, as in the authors' bin/dose_response.R."""
+    """Cell-count viability per compound and dose (after the authors' bin/dose_response.R; plate correction chosen by replicate concordance)."""
     input:
         h5ad=rules.subset_cell_line.output.h5ad,
         plate=[f"{RES}/01_subset/plate_map.parquet", f"{RES}/01_subset/plate_join_summary.json"]
@@ -44,12 +44,14 @@ rule viability:
         plot=f"{RES}/04_viability/{{cell_line}}/viability.png",
         report=f"{RES}/04_viability/{{cell_line}}/viability_report.md",
         info=f"{RES}/04_viability/{{cell_line}}/viability_summary.json",
+        compare=f"{RES}/04_viability/{{cell_line}}/correction_comparison.tsv",
     params:
         script=f"{workflow.basedir}/scripts/viability.py",
         plate_args=lambda w, input: (f"--plate-map {input.plate[0]} --plate-summary {input.plate[1]}"
                                      if input.plate else ""),
         thr=config.get("viability", {}).get("toxic_threshold", 0.5),
         gap=config.get("viability", {}).get("max_replicate_gap", 0.5),
+        norm=config.get("viability", {}).get("normalisation", "auto"),
     log:
         f"{LOGS}/viability/{{cell_line}}.log",
     conda:
@@ -59,7 +61,7 @@ rule viability:
         runtime=30,
     shell:
         "python {params.script} --h5ad {input.h5ad} {params.plate_args} --toxic-threshold {params.thr} "
-        "--max-replicate-gap {params.gap} "
+        "--max-replicate-gap {params.gap} --normalisation {params.norm} --out-compare {output.compare} "
         "--out-wells {output.wells} --out-fits {output.fits} --out-doses {output.doses} "
         "--out-plot {output.plot} --out-report {output.report} --out-json {output.info} > {log} 2>&1"
 

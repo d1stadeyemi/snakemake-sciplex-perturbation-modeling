@@ -13,10 +13,13 @@ Checks, reported as numbers:
     prednisone and meprednisone are prodrugs activated in the liver):
     its main cluster's purity (paper: 95%) and kNN enrichment, i.e. how much
     more often its cells neighbour each other than chance predicts;
-  - shifted fraction per compound x dose: share of cells outside vehicle
-    territory (clusters holding 90% of vehicle cells); HDAC inhibitors expected on top;
-  - trametinib at the top dose: kNN enrichment for HSP90-inhibitor neighbours
-    (paper: trametinib cells sit near HSP90 inhibitors in A549 and K562).
+  - shift per compound x dose: centroid distance from vehicle in residual PC
+    space against same-size vehicle subsets (cluster-free); HDAC inhibitors
+    expected on top. Shifted fraction (cells outside the clusters holding 90%
+    of vehicle cells) kept for reference;
+  - trametinib at 1 uM and above: kNN enrichment for HSP90-inhibitor neighbours,
+    and similarity of response direction (cosine of centroid shifts) to every
+    other shifted compound-dose (paper: near HSP90 inhibitors in A549 and K562).
 """
 import argparse
 import json
@@ -61,6 +64,31 @@ def knn_enrichment(conn, group, target):
     share = np.asarray(rows @ target.astype(float)).ravel() / np.maximum(np.diff(rows.indptr), 1)
     observed = float(share.mean())
     return observed, observed / float(target.mean())
+
+
+def centroid_shifts(P, obs, n_null=200, seed=0):
+    """Per compound x dose: distance of its centroid from the vehicle centroid in residual PC space,
+    against a null of same-size random vehicle subsets. Returns the table and the shift vectors."""
+    rng = np.random.default_rng(seed)
+    veh = obs["is_vehicle"].to_numpy(bool)
+    V = P[veh]; cv = V.mean(axis=0)
+    null_cache, rows, vecs = {}, [], {}
+    pos = pd.Series(np.arange(len(obs)), index=obs.index)[~veh]   # positions in P, not in the subset
+    for (comp, dose), grp in pos.groupby([obs.loc[~veh, "compound"], obs.loc[~veh, "dose_nM"]], observed=True):
+        idx = grp.to_numpy()
+        n = len(idx)
+        m = min(n, len(V) // 2)
+        if m not in null_cache:
+            null_cache[m] = np.array([np.linalg.norm(V[rng.choice(len(V), m, replace=False)].mean(axis=0) - cv)
+                                      for _ in range(n_null)])
+        null = null_cache[m]
+        shift = P[idx].mean(axis=0) - cv
+        d = float(np.linalg.norm(shift))
+        rows.append({"compound": comp, "dose_nM": dose, "cells": n, "centroid_distance": d,
+                     "null_median": float(np.median(null)), "distance_ratio": d / float(np.median(null)),
+                     "p_empirical": (1 + int((null >= d).sum())) / (n_null + 1)})
+        vecs[(comp, dose)] = shift
+    return pd.DataFrame(rows), vecs
 
 
 def main():
@@ -129,12 +157,17 @@ def main():
     territory = set(veh_share.index[: int(np.searchsorted(veh_share.cumsum().to_numpy(), 0.9) + 1)])
     o["outside_vehicle"] = ~o.leiden.isin(territory)
     shift = (o[~o.is_vehicle].groupby(["compound", "dose_nM"], observed=True)
-             .agg(cells=("outside_vehicle", "size"), shifted_fraction=("outside_vehicle", "mean"),
-                  cls=("class", "first")).reset_index().sort_values("shifted_fraction", ascending=False))
+             .agg(shifted_fraction=("outside_vehicle", "mean"), cls=("class", "first")).reset_index())
+    cdist, vecs = centroid_shifts(e.obsm["X_pca_resid"], o, seed=args.seed)
+    shift = (cdist.merge(shift, on=["compound", "dose_nM"], how="left")
+             .sort_values("distance_ratio", ascending=False))
     shift.to_csv(args.out_shift, sep="\t", index=False)
     info["vehicle_territory_clusters"] = sorted(territory, key=lambda s: int(s))
     info["vehicle_cells_outside_territory"] = round(float(o[o.is_vehicle].outside_vehicle.mean()), 3)
-    by_class = shift.groupby(["cls", "dose_nM"]).shifted_fraction.mean().unstack().round(3)
+    by_class = shift.groupby(["cls", "dose_nM"]).distance_ratio.median().unstack().round(2)
+    sig = shift[(shift.p_empirical < 0.01) & (shift.cells >= 20)]
+    info["compound_doses_shifted_p01"] = int(len(sig))
+    info["compound_doses_tested"] = int(len(shift))
 
     comp = o.compound.astype(str)
     tri = comp.str.contains("Triamcinolone", case=False).to_numpy()
@@ -158,6 +191,24 @@ def main():
         info["trametinib_1uM_and_up"] = {"cells": int(tra.sum()),
                                          "knn_share_hsp90_neighbours": round(s_hsp, 4), "knn_enrichment_hsp90": round(e_hsp, 1),
                                          "knn_enrichment_self": round(e_tra, 1)}
+    tra_keys = [k for k in vecs if "trametinib" in str(k[0]).lower() and k[1] >= 1000]
+    if tra_keys:
+        tv = np.mean([vecs[k] for k in tra_keys], axis=0)
+        cand = sig[~sig.compound.str.contains("Trametinib", case=False)]
+        sims = []
+        for r in cand.itertuples():
+            v = vecs[(r.compound, r.dose_nM)]
+            sims.append(float(v @ tv / (np.linalg.norm(v) * np.linalg.norm(tv) + 1e-12)))
+        cand = cand.assign(cosine_to_trametinib=sims).sort_values("cosine_to_trametinib", ascending=False)
+        cand.to_csv(args.out_shift.replace(".tsv", "_trametinib_similarity.tsv"), sep="\t", index=False)
+        is_hsp = cand.cls.eq("HSP90 inhibitor").to_numpy()
+        ranks = np.flatnonzero(is_hsp) + 1
+        info["trametinib_shift_similarity"] = {
+            "candidates_shifted_p01": int(len(cand)),
+            "hsp90_ranks": ranks.tolist(),
+            "hsp90_median_percentile": round(float(np.median(ranks) / len(cand)), 3) if len(ranks) else None,
+            "top10": [f"{r.compound} {r.dose_nM:g} nM ({r.cls}, cos {r.cosine_to_trametinib:.2f})"
+                      for r in cand.head(10).itertuples()]}
     hd = (o["class"].eq("HDAC inhibitor") & (o.dose_nM >= 10000)).to_numpy()
     if hd.any():
         info["hdac_10uM_knn_enrichment_self"] = round(knn_enrichment(conn, hd, hd)[1], 1)
@@ -192,10 +243,10 @@ def main():
         ax[4].scatter(s.umap1, s.umap2, s=1, rasterized=True)
         ax[4].text(s.umap1.median(), s.umap2.median(), lab, fontsize=6, weight="bold")
     ax[4].set_title(f"Leiden clusters on residual PCs ({info['n_clusters']})")
-    top = shift.head(20).iloc[::-1]
-    ax[5].barh([f"{c[:28]} {d:g}" for c, d in zip(top.compound, top.dose_nM)], top.shifted_fraction,
+    top = shift[shift.cells >= 20].head(20).iloc[::-1]
+    ax[5].barh([f"{c[:28]} {d:g}" for c, d in zip(top.compound, top.dose_nM)], top.distance_ratio,
                color=[colors.get(c, "#777777") for c in top.cls])
-    ax[5].set(xlabel="fraction of cells outside vehicle territory", title="Most shifted compound-doses")
+    ax[5].set(xlabel="centroid distance from vehicle / same-size vehicle null", title="Most shifted compound-doses (>= 20 cells)")
     ax[5].tick_params(axis="y", labelsize=7)
     for x in ax[:5]:
         x.set_xticks([]); x.set_yticks([])
@@ -213,15 +264,28 @@ def main():
               f"**{t['knn_enrichment']}x** chance (vehicle reference: {t['knn_enrichment_vehicle_reference']}x).",
               f"- Main cluster {t['main_cluster']} ({t['main_cluster_size']} cells) holds {t['share_of_its_cells_in_main_cluster']:.0%} "
               f"of triamcinolone cells and is {t['share_of_cluster_that_is_triamcinolone']:.0%} triamcinolone.", ""]
-    L += ["## Shifted fraction by class and dose (paper: HDAC inhibitors the most prominent response)", "",
-          by_class.to_markdown(), "", "## Top 20 compound-doses by shifted fraction", ""]
-    L += [f"- {r.compound} | {r.dose_nM:g} nM ({r.cls}): {r.shifted_fraction:.0%} of {r.cells} cells"
-          for r in shift.head(20).itertuples()]
+    L += ["## Transcriptional shift per compound-dose (paper: HDAC inhibitors the most prominent response)", "",
+          "Distance of each compound-dose centroid from the vehicle centroid in the residual PC space, divided by the "
+          "median distance for random vehicle subsets of the same size (1 = no shift). Does not depend on clustering.", "",
+          f"{info['compound_doses_shifted_p01']} of {info['compound_doses_tested']} compound-doses with >= 20 cells are shifted "
+          f"beyond every vehicle permutation (p < 0.01).", "",
+          "Median distance ratio by class and dose:", "", by_class.to_markdown(), "",
+          "## Top 20 compound-doses by distance ratio (>= 20 cells)", ""]
+    L += [f"- {r.compound} | {r.dose_nM:g} nM ({r.cls}): {r.distance_ratio:.1f}x null, {r.cells} cells, "
+          f"{r.shifted_fraction:.0%} outside vehicle clusters"
+          for r in shift[shift.cells >= 20].head(20).itertuples()]
     if "trametinib_1uM_and_up" in info:
         t = info["trametinib_1uM_and_up"]
         L += ["", "## Trametinib at 1 uM and above (paper: near HSP90 inhibitors in A549 and K562)", "",
               f"- HSP90-inhibitor cells make up {t['knn_share_hsp90_neighbours']:.1%} of its neighbours, "
-              f"**{t['knn_enrichment_hsp90']}x** chance; self-enrichment {t['knn_enrichment_self']}x."]
+              f"**{t['knn_enrichment_hsp90']}x** chance; self-enrichment {t['knn_enrichment_self']}x "
+              f"(a tight self-cluster leaves few neighbour slots, so this underestimates proximity)."]
+    if "trametinib_shift_similarity" in info:
+        t = info["trametinib_shift_similarity"]
+        L += [f"- Direction of response: cosine similarity of each shifted compound-dose's centroid shift to trametinib's "
+              f"(>= 1 uM), over {t['candidates_shifted_p01']} shifted compound-doses. HSP90-inhibitor ranks: "
+              f"{t['hsp90_ranks']} (median percentile {t['hsp90_median_percentile']}).",
+              "- Most similar: " + "; ".join(t["top10"])]
     if "hdac_10uM_knn_enrichment_self" in info:
         L.append(f"- Reference: HDAC inhibitors at 10 uM self-enrichment {info['hdac_10uM_knn_enrichment_self']}x.")
     with open(args.out_report, "w") as fh:

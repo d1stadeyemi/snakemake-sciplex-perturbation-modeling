@@ -62,3 +62,16 @@ Each stage is added on top of the previous one.
 
 - `umap_check.py`: the kNN graph from scanpy 1.13 is a `scipy.sparse.csr_array`, which has no `getnnz`; convert to `csr_matrix` and count neighbours from `indptr`. Crashed on the full A549 data.
 
+## Stage 2d: choosing methods on evidence, not by copying
+
+Principle: the paper is the benchmark, not the method. Where our method differs from the authors', a pre-specified test decides which is used.
+
+- `viability.py`: three plate corrections compared on the same wells.
+  - `authors`: Poisson GLM effects removed by subtraction. A multiplicative model removed additively, toward the mean of an arbitrary reference plate.
+  - `ratio_glm`: the same GLM effects removed by division, consistent with the log link.
+  - `ratio_median`: per-plate median scaling, robust to plates that hold many toxic compounds.
+  - The correction with the best replicate concordance (Lin's CCC of per-replicate viability over all compound-doses) is used unless `viability.normalisation` names one.
+  - The report gives every correction's diagnostics (concordance, replicate bias, wells floored at zero, vehicle CV, toxic count) and lists compounds whose toxic call depends on the correction, with raw cell counts. New output `correction_comparison.tsv`.
+- `umap_check.py`: shift measured without clusters. Each compound-dose centroid's distance from vehicle in residual PC space, against 200 same-size random vehicle subsets (distance ratio, empirical p). Replaces the shifted fraction, which at resolution 2 put 19 of 29 clusters in vehicle territory; the shifted fraction is kept for reference.
+- `umap_check.py`: trametinib compared with every shifted compound-dose by the direction of its response (cosine of centroid shifts). The kNN measure underestimates proximity for a compound that forms a tight cluster of its own.
+

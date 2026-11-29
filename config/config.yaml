@@ -63,6 +63,7 @@ qc:
 viability:
   toxic_threshold: 0.5        # viability at the top dose counted as "toxic" (paper: 50% decrease)
   max_replicate_gap: 0.5      # flag toxic calls whose replicates disagree by more than this
+  normalisation: auto         # plate correction: auto (best replicate concordance), authors, ratio_glm, ratio_median
 
 embedding:                    # sanity-check UMAP, built as in the authors' Notebook3
   min_frac: 0.05              # genes detected in > 5% of cells in some compound

@@ -37,3 +37,11 @@ Each stage is added on top of the previous one.
 - `qc_cells`: mitochondrial cap is now data-driven by default (`max_pct_mito: auto`, median + 3 MAD per cell line). A fixed 10% cap removed 92% of A549 cells because this sci-RNA-seq3 data has a unimodal mitochondrial fraction centred near 20%. A fixed percent is still accepted.
 - QC report lists at most 40 thin conditions (the full set is in `qc_by_condition.tsv`).
 - `run_pipeline.sh`: before loading the configured conda module, unloads any other version, removes old conda paths and functions inherited from the submitting shell, then logs the conda version and path in use.
+
+## Stage 2b: pseudobulk, viability, sanity-check embedding
+
+- Methods checked against the authors' code (cole-trapnell-lab/sci-plex): they filter cells on hash quality only. QC filters are now reported but not applied by default (`qc.apply_filters: false`).
+- `pseudobulk`: counts summed per compound x dose x replicate, samples under `min_cells_per_condition` flagged; replicate concordance for the whole cell line (paper: r = 0.99) and per compound-dose.
+- `viability`: Python translation of the authors' `count_cells` and LL.4 dose-response fit, normalised per culture plate and replicate, using cells before QC. Reports viability per dose, EC50 (only where the curve drops by at least 25%), and the number of compounds halving viability at the top dose (paper: 52 of 188).
+- `umap_check`: normalisation, HVGs, PCA, UMAP and Leiden; quantifies the triamcinolone cluster (paper: 95%), the shift of each compound-dose away from vehicle territory (HDAC inhibitors expected on top) and trametinib's proximity to HSP90 inhibitors.
+- New conda environment `sc_analysis.yaml` (scanpy 1.13, statsmodels 0.15, leidenalg).

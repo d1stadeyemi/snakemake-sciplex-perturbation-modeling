@@ -1,0 +1,90 @@
+# Stage 2b: pseudobulk, viability (authors' method) and sanity-check embedding.
+
+
+rule pseudobulk:
+    """Sum counts per compound x dose x replicate; replicate concordance checks."""
+    input:
+        h5ad=rules.qc_cells.output.h5ad,
+    output:
+        h5ad=f"{RES}/03_pseudobulk/{{cell_line}}/pseudobulk.h5ad",
+        samples=f"{RES}/03_pseudobulk/{{cell_line}}/samples.tsv",
+        concordance=f"{RES}/03_pseudobulk/{{cell_line}}/replicate_concordance.tsv",
+        plot=f"{RES}/03_pseudobulk/{{cell_line}}/replicate_concordance.png",
+        report=f"{RES}/03_pseudobulk/{{cell_line}}/pseudobulk_report.md",
+        info=f"{RES}/03_pseudobulk/{{cell_line}}/pseudobulk_summary.json",
+    params:
+        script=f"{workflow.basedir}/scripts/pseudobulk.py",
+        min_cells=QC["min_cells_per_condition"],
+    log:
+        f"{LOGS}/pseudobulk/{{cell_line}}.log",
+    conda:
+        "../envs/sc_analysis.yaml"
+    resources:
+        mem_mb=32000,
+        runtime=60,
+    shell:
+        "python {params.script} --h5ad {input.h5ad} --min-cells {params.min_cells} "
+        "--out-h5ad {output.h5ad} --out-samples {output.samples} --out-concordance {output.concordance} "
+        "--out-plot {output.plot} --out-report {output.report} --out-json {output.info} > {log} 2>&1"
+
+
+rule viability:
+    """Cell-count viability per compound and dose, as in the authors' bin/dose_response.R."""
+    input:
+        h5ad=rules.subset_cell_line.output.h5ad,
+        plate=[f"{RES}/01_subset/plate_map.parquet", f"{RES}/01_subset/plate_join_summary.json"]
+        if PLATE_SOURCE
+        else [],
+    output:
+        wells=f"{RES}/04_viability/{{cell_line}}/well_counts.tsv",
+        fits=f"{RES}/04_viability/{{cell_line}}/dose_response_fits.tsv",
+        doses=f"{RES}/04_viability/{{cell_line}}/viability_by_dose.tsv",
+        plot=f"{RES}/04_viability/{{cell_line}}/viability.png",
+        report=f"{RES}/04_viability/{{cell_line}}/viability_report.md",
+        info=f"{RES}/04_viability/{{cell_line}}/viability_summary.json",
+    params:
+        script=f"{workflow.basedir}/scripts/viability.py",
+        plate_args=lambda w, input: (f"--plate-map {input.plate[0]} --plate-summary {input.plate[1]}"
+                                     if input.plate else ""),
+        thr=config.get("viability", {}).get("toxic_threshold", 0.5),
+    log:
+        f"{LOGS}/viability/{{cell_line}}.log",
+    conda:
+        "../envs/sc_analysis.yaml"
+    resources:
+        mem_mb=16000,
+        runtime=30,
+    shell:
+        "python {params.script} --h5ad {input.h5ad} {params.plate_args} --toxic-threshold {params.thr} "
+        "--out-wells {output.wells} --out-fits {output.fits} --out-doses {output.doses} "
+        "--out-plot {output.plot} --out-report {output.report} --out-json {output.info} > {log} 2>&1"
+
+
+rule umap_check:
+    """Sanity-check embedding and quantitative comparison with the paper's known responses."""
+    input:
+        h5ad=rules.qc_cells.output.h5ad,
+    output:
+        coords=f"{RES}/05_embedding/{{cell_line}}/umap_coords.parquet",
+        shift=f"{RES}/05_embedding/{{cell_line}}/shifted_fraction.tsv",
+        plot=f"{RES}/05_embedding/{{cell_line}}/umap_check.png",
+        report=f"{RES}/05_embedding/{{cell_line}}/umap_report.md",
+        info=f"{RES}/05_embedding/{{cell_line}}/umap_summary.json",
+    params:
+        script=f"{workflow.basedir}/scripts/umap_check.py",
+        emb=config.get("embedding", {}),
+    log:
+        f"{LOGS}/umap_check/{{cell_line}}.log",
+    conda:
+        "../envs/sc_analysis.yaml"
+    threads: 4
+    resources:
+        mem_mb=64000,
+        runtime=120,
+        cpus_per_task=4,
+    shell:
+        "OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads} python {params.script} --h5ad {input.h5ad} "
+        "--n-top-genes {params.emb[n_top_genes]} --n-pcs {params.emb[n_pcs]} "
+        "--leiden-resolution {params.emb[leiden_resolution]} --seed {params.emb[seed]} "
+        "--out-coords {output.coords} --out-shift {output.shift} --out-plot {output.plot} "
+        "--out-report {output.report} --out-json {output.info} > {log} 2>&1"

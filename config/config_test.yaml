@@ -30,8 +30,18 @@ analysis:
   keep_obs: [percent_mito, well]
 
 qc:
+  apply_filters: false
   max_pct_mito: auto
   mito_n_mads: 3
   max_counts_quantile: 0.99
   min_genes: 200
   min_cells_per_condition: 10
+
+viability:
+  toxic_threshold: 0.5        # viability at the top dose counted as "toxic" (paper: 50% decrease)
+
+embedding:                    # sanity-check UMAP
+  n_top_genes: 2000
+  n_pcs: 30
+  leiden_resolution: 1.0
+  seed: 0

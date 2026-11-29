@@ -22,6 +22,10 @@ def all_targets():
     ana = config.get("analysis")
     if ana:
         targets += expand(f"{RES}/02_qc/{{cell_line}}/qc_report.md", cell_line=ana["cell_lines"])
+        for step in ["03_pseudobulk/{cell_line}/pseudobulk_report.md",
+                     "04_viability/{cell_line}/viability_report.md",
+                     "05_embedding/{cell_line}/umap_report.md"]:
+            targets += expand(f"{RES}/{step}", cell_line=ana["cell_lines"])
         if ana.get("plate_source"):
             targets.append(f"{RES}/01_subset/plate_join_report.md")
     return targets

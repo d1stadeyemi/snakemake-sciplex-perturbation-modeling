@@ -56,6 +56,7 @@ rule qc_cells:
         script=f"{workflow.basedir}/scripts/qc_cells.py",
         qc=QC,
         mads=QC.get("mito_n_mads", 3),
+        apply=str(QC.get("apply_filters", False)).lower(),
     log:
         f"{LOGS}/qc_cells/{{cell_line}}.log",
     conda:
@@ -68,6 +69,7 @@ rule qc_cells:
         "--max-pct-mito {params.qc[max_pct_mito]} --mito-n-mads {params.mads} "
         "--max-counts-quantile {params.qc[max_counts_quantile]} "
         "--min-genes {params.qc[min_genes]} --min-cells-per-condition {params.qc[min_cells_per_condition]} "
+        "--apply-filters {params.apply} "
         "--out-h5ad {output.h5ad} --out-metrics {output.metrics} --out-conditions {output.conditions} "
         "--out-report {output.report} --out-plot {output.plot} --out-json {output.info} > {log} 2>&1"
 

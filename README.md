@@ -37,6 +37,7 @@ Any extra arguments go straight to Snakemake, for example `--dry-run` to see the
 |---|---|---|
 | 1. Data and metadata | Downloads both pertpy versions of sci-Plex3, checks file integrity, and reports cell metadata, gene set and whether the matrix holds raw counts, reading only a sample of cells | `results/00_inspect/` |
 | 2a. Subset and cell QC | Extracts each cell line with harmonized metadata (compound, dose in nM, replicate, vehicle flag), computes per-cell QC metrics, applies the thresholds in the config, and looks up plate and well by barcode | `results/01_subset/`, `results/02_qc/` |
+| 2b. Pseudobulk, viability, embedding | Sums counts per compound, dose and replicate and checks replicate agreement; estimates viability from cell counts with the authors' method (per-plate normalisation, four-parameter dose-response curves); builds a UMAP and measures how far each compound moves cells away from vehicle | `results/03_pseudobulk/`, `results/04_viability/`, `results/05_embedding/` |
 
 ## Which version of the data
 
@@ -45,7 +46,15 @@ pertpy offers two versions of the sci-Plex3 screen. Stage 1 inspects both, and t
 - **`sciplex3_raw`** (used for analysis) is the authors' processed object. It holds raw counts for 581,777 cells, all from the 24 hour treatment, over 58,347 human genes. It keeps the authors' cell cycle scores and proliferation index, which help separate changes in the share of dividing cells from direct effects on gene regulation.
 - **`srivatsan_2020_sciplex3`** (scPerturb) has 799,317 cells. It also contains a separate 72 hour experiment, about 36,000 cells with no metadata, and 52,636 mouse genes from a combined human and mouse reference. After restricting it to 24 hours, `sciplex3_raw` keeps a median of 91% of its cells per condition, consistent with the authors' additional quality filtering.
 
-scPerturb does record plate and well, which `sciplex3_raw` lacks. The pipeline therefore uses scPerturb only to look up plate and well by cell barcode. The match rate decides whether viability is later normalised per plate or per replicate.
+scPerturb does record plate and well, which `sciplex3_raw` lacks. The pipeline therefore uses scPerturb only to look up plate and well by cell barcode. The match rate decides whether viability is later normalised per plate or per replicate. For A549, K562 and MCF7, every cell matched with consistent labels, so viability is normalised per plate.
+
+## Following the authors' processing
+
+Key steps mirror the authors' code ([cole-trapnell-lab/sci-plex](https://github.com/cole-trapnell-lab/sci-plex)) so results can be compared with the paper:
+
+- **Cell filtering.** The authors kept cells with clean hash labels and applied no mitochondrial or UMI filter. The pipeline does the same by default (`qc.apply_filters: false`); its QC report still shows what extra filters would remove. In this data the mitochondrial fraction is a single broad peak near 20%, so common fixed cut-offs such as 10% would discard most good cells.
+- **Viability.** Cells are counted per well, plate and replicate effects are removed with a Poisson model, and a four-parameter log-logistic curve is fitted per compound with vehicle wells as dose zero (`bin/dose_response.R`). Viability uses all cells, before any optional QC.
+- **Checks against the paper.** Replicate agreement of aggregate profiles (paper: Pearson 0.99), the share of compounds that halve viability at the top dose (paper: 52 of 188), the distinct triamcinolone cluster in A549 and the strength of the HDAC inhibitor response.
 
 ## Repository layout
 

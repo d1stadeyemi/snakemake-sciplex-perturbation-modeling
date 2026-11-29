@@ -36,6 +36,8 @@ def main():
     ap.add_argument("--max-counts-quantile", type=float, required=True)
     ap.add_argument("--min-genes", type=int, required=True)
     ap.add_argument("--min-cells-per-condition", type=int, required=True)
+    ap.add_argument("--apply-filters", default="false",
+                    help="true: drop failing cells; false: keep all cells and only report (authors' processing)")
     ap.add_argument("--out-h5ad", required=True)
     ap.add_argument("--out-metrics", required=True)
     ap.add_argument("--out-conditions", required=True)
@@ -68,7 +70,9 @@ def main():
     m["fail_mito"] = pct_mito > mito_cap
     m["fail_genes"] = n_genes < args.min_genes
     m["fail_counts"] = n_counts > count_cap
-    m["pass_qc"] = ~(m.fail_mito | m.fail_genes | m.fail_counts)
+    m["would_pass"] = ~(m.fail_mito | m.fail_genes | m.fail_counts)
+    apply = str(args.apply_filters).lower() in {"true", "1", "yes"}
+    m["pass_qc"] = m["would_pass"] if apply else True
     m.to_parquet(args.out_metrics)
 
     # Per-condition before/after
@@ -91,7 +95,7 @@ def main():
     kept = adata[m["pass_qc"].to_numpy()].copy()
     for name, val in [("n_counts", n_counts), ("n_genes", n_genes), ("pct_mito", pct_mito)]:
         kept.obs[name] = val[m["pass_qc"].to_numpy()]
-    kept.uns["qc"] = {"mito_cap": mito_cap, "mito_rule": mito_rule, "count_cap": count_cap,
+    kept.uns["qc"] = {"filters_applied": apply, "mito_cap": mito_cap, "mito_rule": mito_rule, "count_cap": count_cap,
                       "min_genes": args.min_genes}
     kept.write_h5ad(args.out_h5ad, compression="gzip")
 
@@ -119,7 +123,8 @@ def main():
     unbalanced = cond.drop_duplicates(["compound", "dose_nM"])
     unbalanced = unbalanced[unbalanced.replicate_ratio > 3].sort_values("replicate_ratio", ascending=False)
     summary = {
-        "cell_line": cl, "n_before": int(adata.n_obs), "n_after": int(kept.n_obs),
+        "cell_line": cl, "filters_applied": apply, "n_before": int(adata.n_obs), "n_after": int(kept.n_obs),
+        "n_would_pass_filters": int(m.would_pass.sum()),
         "frac_kept": round(kept.n_obs / adata.n_obs, 4),
         "mt_genes_found": int(mt.sum()), "count_cap": round(count_cap, 1),
         "mito_cap": round(mito_cap, 2), "mito_rule": mito_rule,
@@ -135,8 +140,11 @@ def main():
 
     L = [f"# Cell QC: {cl}", "",
          f"Cells: {adata.n_obs} before, {kept.n_obs} after ({summary['frac_kept']:.1%} kept).",
+         ("Filters **applied**." if apply else
+          f"Filters **not applied** (default, matching the authors, who filtered on hash quality only). "
+          f"Applying them would keep {int(m.would_pass.sum())} cells ({m.would_pass.mean():.1%})."),
          f"Mitochondrial genes found: {mt.sum()} (names starting with MT-).", "",
-         "## Thresholds", "",
+         "## Thresholds" + ("" if apply else " (reported, not applied)"), "",
          f"- % mitochondrial counts <= {mito_cap:.1f} ({mito_rule}): removes {m.fail_mito.sum()} cells",
          f"- genes detected >= {args.min_genes}: removes {m.fail_genes.sum()} cells",
          f"- UMIs <= {count_cap:.0f} (the {args.max_counts_quantile:.0%} quantile): removes {m.fail_counts.sum()} cells",

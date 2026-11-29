@@ -53,8 +53,18 @@ analysis:
              target, pathway, pathway_level_1, pathway_level_2]
 
 qc:
+  apply_filters: false       # false = authors' processing (hash-quality filtering only); filters below are reported
   max_pct_mito: auto          # "auto" = median + mito_n_mads x MAD per cell line, or a fixed percent
   mito_n_mads: 3
   max_counts_quantile: 0.99   # drop cells above this UMI quantile (doublet guard)
   min_genes: 200              # detected genes per cell
   min_cells_per_condition: 10 # used from stage 2b on to flag thin pseudobulks
+
+viability:
+  toxic_threshold: 0.5        # viability at the top dose counted as "toxic" (paper: 50% decrease)
+
+embedding:                    # sanity-check UMAP
+  n_top_genes: 2000
+  n_pcs: 30
+  leiden_resolution: 1.0
+  seed: 0

@@ -1,5 +1,7 @@
 # Stage 2b: pseudobulk, viability (authors' method) and sanity-check embedding.
 
+import json
+
 
 rule pseudobulk:
     """Sum counts per compound x dose x replicate; replicate concordance checks."""
@@ -47,6 +49,7 @@ rule viability:
         plate_args=lambda w, input: (f"--plate-map {input.plate[0]} --plate-summary {input.plate[1]}"
                                      if input.plate else ""),
         thr=config.get("viability", {}).get("toxic_threshold", 0.5),
+        gap=config.get("viability", {}).get("max_replicate_gap", 0.5),
     log:
         f"{LOGS}/viability/{{cell_line}}.log",
     conda:
@@ -56,6 +59,7 @@ rule viability:
         runtime=30,
     shell:
         "python {params.script} --h5ad {input.h5ad} {params.plate_args} --toxic-threshold {params.thr} "
+        "--max-replicate-gap {params.gap} "
         "--out-wells {output.wells} --out-fits {output.fits} --out-doses {output.doses} "
         "--out-plot {output.plot} --out-report {output.report} --out-json {output.info} > {log} 2>&1"
 
@@ -84,7 +88,32 @@ rule umap_check:
         cpus_per_task=4,
     shell:
         "OMP_NUM_THREADS={threads} NUMBA_NUM_THREADS={threads} python {params.script} --h5ad {input.h5ad} "
-        "--n-top-genes {params.emb[n_top_genes]} --n-pcs {params.emb[n_pcs]} "
+        "--min-frac {params.emb[min_frac]} --n-pcs {params.emb[n_pcs]} --n-neighbors {params.emb[n_neighbors]} "
         "--leiden-resolution {params.emb[leiden_resolution]} --seed {params.emb[seed]} "
         "--out-coords {output.coords} --out-shift {output.shift} --out-plot {output.plot} "
         "--out-report {output.report} --out-json {output.info} > {log} 2>&1"
+
+
+rule marker_check:
+    """Canonical marker genes per known mechanism, from pseudobulk (embedding-independent)."""
+    input:
+        h5ad=rules.pseudobulk.output.h5ad,
+    output:
+        table=f"{RES}/05_embedding/{{cell_line}}/marker_lfc.tsv",
+        plot=f"{RES}/05_embedding/{{cell_line}}/marker_check.png",
+        report=f"{RES}/05_embedding/{{cell_line}}/marker_report.md",
+        info=f"{RES}/05_embedding/{{cell_line}}/marker_summary.json",
+    params:
+        script=f"{workflow.basedir}/scripts/marker_check.py",
+        markers=lambda w: json.dumps(config.get("markers", [])),
+        min_lfc=config.get("marker_min_lfc", 0.5),
+    log:
+        f"{LOGS}/marker_check/{{cell_line}}.log",
+    conda:
+        "../envs/sc_analysis.yaml"
+    resources:
+        mem_mb=16000,
+        runtime=20,
+    shell:
+        "python {params.script} --h5ad {input.h5ad} --markers-json {params.markers:q} --min-lfc {params.min_lfc} "
+        "--out-table {output.table} --out-plot {output.plot} --out-report {output.report} --out-json {output.info} > {log} 2>&1"

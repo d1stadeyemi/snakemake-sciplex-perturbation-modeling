@@ -49,3 +49,12 @@ Each stage is added on top of the previous one.
 ### Stage 2b fix 1
 
 - `sc_analysis.yaml`: Python 3.13 (scanpy 1.13 requires Python >= 3.13; the environment could not be solved with 3.12). Stage 2b was tested locally on Python 3.13.
+
+## Stage 2c: checks against the paper
+
+- `umap_check.py`: embedding now follows the authors' Notebook3. Genes detected in more than 5% of cells for at least one compound, log normalisation by size factor, scaled genes, 25 PCs with `~log(n_umi) + replicate` regressed out, cosine kNN graph with 20 neighbours, UMAP `min_dist` 0.1, Leiden on the residual PCs (resolution 2).
+- New kNN enrichment metrics, which do not depend on cluster resolution: how often triamcinolone cells neighbour each other, and how often trametinib cells at 1 uM and above neighbour HSP90-inhibitor cells, each relative to chance.
+- Glucocorticoid class is now triamcinolone acetonide only. Prednisone and meprednisone are prodrugs that need hepatic activation, so they are not expected to act in A549.
+- New `marker_check` rule: log2 fold change against vehicle from pseudobulk CPM for marker sets set in the config, at each dose and per replicate, with pass or fail at the top dose.
+- `viability.py`: per-replicate viability at the top dose; toxic calls where replicates differ by more than `viability.max_replicate_gap` (default 0.5) are flagged and listed.
+

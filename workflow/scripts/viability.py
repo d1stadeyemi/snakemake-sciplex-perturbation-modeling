@@ -56,6 +56,8 @@ def main():
     ap.add_argument("--plate-map", default="", help="plate_map.parquet from the plate lookup, or empty")
     ap.add_argument("--plate-summary", default="", help="plate_join_summary.json, to honour its decision")
     ap.add_argument("--toxic-threshold", type=float, default=0.5)
+    ap.add_argument("--max-replicate-gap", type=float, default=0.5,
+                    help="flag compounds whose per-replicate viability at the top dose differs by more than this")
     ap.add_argument("--min-fold-change", type=float, default=0.25,
                     help="EC50 is reported as reliable only when the fitted drop is at least this large")
     ap.add_argument("--out-wells", required=True)
@@ -125,10 +127,18 @@ def main():
             dose_rows.append({"compound": comp, "dose_nM": x, "viability_model": model,
                               "viability_empirical": emp,
                               "cells": int(g.loc[g.dose_nM == x, "cells"].sum())})
+        top_d = max(doses)
+        for rname in sorted(wells.replicate.astype(str).unique()):
+            vr = veh[veh.replicate.astype(str) == rname].norm_cells.mean()
+            gr = g[(g.dose_nM == top_d) & (g.replicate.astype(str) == rname)].norm_cells
+            rec[f"viability_top_{rname}"] = float(gr.mean() / vr) if len(gr) and vr > 0 else np.nan
         fits.append(rec)
     fits = pd.DataFrame(fits)
     if "fold_change" in fits:
         fits["ec50_reliable"] = fits["ec50"].notna() & (fits["fold_change"] >= args.min_fold_change)
+    rep_cols = [c for c in fits.columns if c.startswith("viability_top_rep")]
+    fits["replicate_gap_top_dose"] = (fits[rep_cols].max(axis=1) - fits[rep_cols].min(axis=1)) if len(rep_cols) >= 2 else np.nan
+    fits["replicate_discordant"] = fits["replicate_gap_top_dose"] > args.max_replicate_gap
     doses_df = pd.DataFrame(dose_rows)
     top = doses_df[doses_df.dose_nM == doses_df.dose_nM.max()].set_index("compound")
     fits = fits.merge(top[["viability_model", "viability_empirical"]].add_suffix("_top_dose"),
@@ -139,10 +149,13 @@ def main():
     n = len(fits)
     tox_model = int((fits.viability_model_top_dose <= args.toxic_threshold).sum())
     tox_emp = int((fits.viability_empirical_top_dose <= args.toxic_threshold).sum())
+    toxic = fits.viability_model_top_dose <= args.toxic_threshold
+    tox_consistent = int((toxic & ~fits.replicate_discordant.fillna(False)).sum())
     info = {"cell_line": cl, "normalisation": "per_plate" if use_plate else "per_replicate",
             "cells_without_plate": unmatched, "wells": int(len(wells)), "vehicle_wells": int(len(veh)),
             "compounds": n, "fits_ok": int(fits.fit_ok.sum()),
             "toxic_at_top_dose_model": tox_model, "toxic_at_top_dose_empirical": tox_emp,
+            "toxic_at_top_dose_replicate_consistent": tox_consistent,
             "toxic_threshold": args.toxic_threshold}
     with open(args.out_json, "w") as fh:
         json.dump(info, fh, indent=1)
@@ -173,14 +186,21 @@ def main():
          f"- Curves fitted: {info['fits_ok']} of {n} compounds.",
          f"- Viability <= {args.toxic_threshold:g} at the top dose: **{tox_model} of {n} ({tox_model / max(n, 1):.0%})** "
          f"by the fitted curve, {tox_emp} by raw normalised counts.",
-         "  The paper reports 52 of 188 compounds (27%) with a decrease of 50% or more at the highest dose.", "",
+         "  The paper reports 52 of 188 compounds (27%) with a decrease of 50% or more at the highest dose.",
+         f"- Of those toxic calls, {tox_consistent} have replicates within {args.max_replicate_gap:g} of each other at the top dose; "
+         f"the rest rest on one replicate (listed below).", "",
          "## Most toxic at the top dose (fitted curve)", "",
          f"EC50 is shown only when the fitted curve drops by at least {args.min_fold_change:.0%}.", "",
-         "| compound | viability at top dose (model) | empirical | EC50 (nM) |", "|---|---|---|---|"]
+         "| compound | viability at top dose (model) | empirical | per replicate | EC50 (nM) |", "|---|---|---|---|---|"]
     for r in fits.sort_values("viability_model_top_dose").head(25).itertuples():
         ec = (f"{r.ec50:.0f}" if r.ec50_reliable else
               ("no clear drop" if pd.notna(r.ec50) else "outside range")) if r.fit_ok else "fit failed"
-        L.append(f"| {r.compound} | {r.viability_model_top_dose:.2f} | {r.viability_empirical_top_dose:.2f} | {ec} |")
+        reps_txt = " / ".join(f"{getattr(r, c):.2f}" for c in rep_cols) + (" ⚠" if r.replicate_discordant else "")
+        L.append(f"| {r.compound} | {r.viability_model_top_dose:.2f} | {r.viability_empirical_top_dose:.2f} | {reps_txt} | {ec} |")
+    disc = fits[toxic & fits.replicate_discordant.fillna(False)]
+    L += ["", f"## Toxic calls resting on one replicate ({len(disc)}; ⚠ above)", ""]
+    L += [f"- {r.compound}: " + ", ".join(f"{c.replace('viability_top_', '')} {getattr(r, c):.2f}" for c in rep_cols)
+          for r in disc.itertuples()] or ["none"]
     for probe in ["Bosutinib", "Dasatinib", "Trametinib", "Triamcinolone"]:
         hit = fits[fits.compound.str.contains(probe, case=False)]
         for r in hit.itertuples():

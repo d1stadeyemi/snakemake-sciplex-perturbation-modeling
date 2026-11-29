@@ -62,9 +62,35 @@ qc:
 
 viability:
   toxic_threshold: 0.5        # viability at the top dose counted as "toxic" (paper: 50% decrease)
+  max_replicate_gap: 0.5      # flag toxic calls whose replicates disagree by more than this
 
-embedding:                    # sanity-check UMAP
-  n_top_genes: 2000
-  n_pcs: 30
-  leiden_resolution: 1.0
+embedding:                    # sanity-check UMAP, built as in the authors' Notebook3
+  min_frac: 0.05              # genes detected in > 5% of cells in some compound
+  n_pcs: 25
+  n_neighbors: 20
+  leiden_resolution: 2.0
   seed: 0
+
+# Known responses checked from pseudobulk (marker_check). direction: up, down or report.
+marker_min_lfc: 0.5
+markers:
+  - name: Glucocorticoid receptor targets
+    compounds: ["Triamcinolone Acetonide"]
+    genes: [FKBP5, TSC22D3, PER1, ZBTB16, ANGPTL4]
+    direction: up
+  - name: Acetyl-CoA metabolism (paper Fig. 5)
+    target: HDAC
+    genes: [ACLY, ACSS2]
+    direction: up
+  - name: ERK pathway output (MEK inhibition)
+    compounds: ["Trametinib"]
+    genes: [DUSP6, SPRY4, ETV5]
+    direction: down
+  - name: Heat shock response (HSP90 inhibition)
+    target: HSP
+    genes: [HSPA1A, HSPA1B, DNAJB1]
+    direction: up
+  - name: HSP90AA1 with trametinib (paper Fig. 3E)
+    compounds: ["Trametinib"]
+    genes: [HSP90AA1]
+    direction: report

@@ -39,9 +39,22 @@ qc:
 
 viability:
   toxic_threshold: 0.5        # viability at the top dose counted as "toxic" (paper: 50% decrease)
+  max_replicate_gap: 0.5      # flag toxic calls whose replicates disagree by more than this
 
-embedding:                    # sanity-check UMAP
-  n_top_genes: 2000
-  n_pcs: 30
-  leiden_resolution: 1.0
+embedding:                    # sanity-check UMAP, built as in the authors' Notebook3
+  min_frac: 0.05              # genes detected in > 5% of cells in some compound
+  n_pcs: 25
+  n_neighbors: 20
+  leiden_resolution: 2.0
   seed: 0
+
+marker_min_lfc: 0.5
+markers:                      # pilot: dexamethasone and nutlin-3a responses from the paper (Fig. 2D, 2E)
+  - name: Glucocorticoid receptor targets
+    compounds: ["Dex"]
+    genes: [ANGPTL4, FKBP5, TSC22D3]
+    direction: up
+  - name: p53 targets
+    compounds: ["Nutlin"]
+    genes: [CDKN1A, MDM2]
+    direction: up

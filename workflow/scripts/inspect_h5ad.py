@@ -21,6 +21,7 @@ import re
 import sys
 from pathlib import Path
 
+import anndata
 import h5py
 import numpy as np
 import pandas as pd
@@ -61,22 +62,30 @@ def h5_tree(f):
 
 
 def sample_matrix(f, key, n_sample, rng):
-    """Sample rows of a dense or sparse matrix element and describe its values."""
+    """Sample rows of a dense or sparse matrix element (current AnnData layout)."""
     elem = f[key]
-    enc = elem.attrs.get("encoding-type", "array") if isinstance(elem, h5py.Group) else "array"
     if isinstance(elem, h5py.Group):
+        enc = elem.attrs.get("encoding-type", "unknown")
         mat = sparse_dataset(elem)
-        n_rows, n_cols = mat.shape
-        idx = np.sort(rng.choice(n_rows, size=min(n_sample, n_rows), replace=False))
-        sub = mat[idx]
+    else:
+        enc, mat = "array", elem
+    n_rows, n_cols = mat.shape
+    idx = np.sort(rng.choice(n_rows, size=min(n_sample, n_rows), replace=False))
+    return describe_rows(mat[idx], key, enc, (n_rows, n_cols))
+
+
+def describe_rows(sub, key, enc, shape):
+    """Summarise sampled rows (sparse or dense) to judge whether they are raw counts."""
+    n_rows, n_cols = shape
+    idx = range(sub.shape[0])
+    if hasattr(sub, "tocsr"):
+        sub = sub.tocsr()
         vals = sub.data
         row_sums = np.asarray(sub.sum(axis=1)).ravel()
-        nnz_per_row = np.diff(sub.indptr) if hasattr(sub, "indptr") else None
+        nnz_per_row = np.diff(sub.indptr)
         dtype = str(vals.dtype)
     else:
-        n_rows, n_cols = elem.shape
-        idx = np.sort(rng.choice(n_rows, size=min(n_sample, n_rows), replace=False))
-        dense = elem[idx, :]
+        dense = np.asarray(sub)
         vals = dense[dense != 0]
         row_sums = dense.sum(axis=1)
         nnz_per_row = (dense != 0).sum(axis=1)
@@ -219,6 +228,17 @@ def main():
         obs = read_elem(f["obs"])
         var = read_elem(f["var"])
         uns = read_elem(f["uns"]) if "uns" in f else {}
+        # Files written by AnnData < 0.7 store obs/var as HDF5 compound datasets,
+        # which read_elem returns as plain arrays. AnnData's own reader still
+        # understands that layout in backed mode (matrix stays on disk).
+        legacy = not (isinstance(obs, pd.DataFrame) and isinstance(var, pd.DataFrame))
+        summary["legacy_anndata_layout"] = legacy
+        if legacy:
+            report.append("NOTE: legacy (pre-0.7) AnnData layout; read with anndata backed mode")
+            report.append("")
+            backed = anndata.read_h5ad(path, backed="r")
+            obs, var = backed.obs.copy(), backed.var.copy()
+            uns = dict(backed.uns)
         summary["n_obs"], summary["n_vars"] = int(obs.shape[0]), int(var.shape[0])
         summary["obsm_keys"] = list(f["obsm"].keys()) if "obsm" in f else []
         summary["layers"] = list(f["layers"].keys()) if "layers" in f else []
@@ -232,7 +252,13 @@ def main():
         report.append("## Matrices (sampled cells)")
         for key in mats:
             try:
-                m = sample_matrix(f, key, args.n_sample, rng)
+                if legacy:
+                    src = backed.X if key == "X" else (backed.raw.X if key == "raw/X" else backed.layers[key.split("/", 1)[1]])
+                    shape = src.shape
+                    idx = np.sort(rng.choice(shape[0], size=min(args.n_sample, shape[0]), replace=False))
+                    m = describe_rows(src[idx], key, "legacy", shape)
+                else:
+                    m = sample_matrix(f, key, args.n_sample, rng)
             except Exception as e:  # keep going if one element is odd
                 m = {"key": key, "error": repr(e)}
             summary["matrices"][key] = m

@@ -15,3 +15,22 @@ datasets:
 inspect:
   n_sample_cells: 2000
   seed: 0
+
+analysis:
+  source_dataset: srivatsan_2020_sciplex2
+  plate_source: null
+  cell_lines: [A549]
+  columns:
+    cell_line: cell_line
+    compound: perturbation
+    dose: dose_value
+    replicate: null
+  vehicle_label: control
+  dose_to_nM: 1000            # pilot doses are in uM
+  keep_obs: [percent_mito, well]
+
+qc:
+  max_pct_mito: 10
+  max_counts_quantile: 0.99
+  min_genes: 200
+  min_cells_per_condition: 10

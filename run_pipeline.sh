@@ -12,8 +12,9 @@
 # job and builds each rule's conda environment on first use. Rerunning
 # resumes where it stopped.
 #
-# >>> HPC SETTINGS: edit the account, partition and QOS below, and the same
-#     values in profiles/slurm/config.yaml. <<<
+# >>> HPC SETTINGS: edit the account, partition and QOS below, the conda
+#     settings just after the #SBATCH lines, and the same account values in
+#     profiles/slurm/config.yaml. <<<
 #SBATCH --job-name=sciplex_head
 #SBATCH --account=acf-utk0009
 #SBATCH --partition=condo-rmccord
@@ -27,6 +28,13 @@
 
 set -euo pipefail
 
+# >>> HPC SETTINGS: how conda is made available on this cluster. <<<
+# UTK ISAAC-NG:  module load anaconda3/2024.06 && source $ANACONDA3_SH
+# Elsewhere: set CONDA_MODULE to your module name, or leave both empty if
+# conda is already on your PATH.
+CONDA_MODULE="anaconda3/2024.06"
+CONDA_INIT_VAR="ANACONDA3_SH"     # variable the module sets to its init script
+
 # Run from the repo root no matter where sbatch was called.
 cd "${SLURM_SUBMIT_DIR:-$(dirname "$(readlink -f "$0")")}"
 if [[ ! -f workflow/Snakefile ]]; then
@@ -35,14 +43,21 @@ if [[ ! -f workflow/Snakefile ]]; then
 fi
 mkdir -p logs
 
-# Make conda available. On ISAAC-NG it comes from a module.
-if ! command -v conda >/dev/null 2>&1; then
-    module load anaconda3 2>/dev/null || module load miniforge3 2>/dev/null || {
-        echo "conda not found and no anaconda3/miniforge3 module; install Miniforge first." >&2
-        exit 1
-    }
+# Make conda available. Module scripts often read unset variables, so relax -u.
+set +u
+if [[ -n "$CONDA_MODULE" ]]; then
+    type module >/dev/null 2>&1 || source /etc/profile.d/modules.sh 2>/dev/null || true
+    module load "$CONDA_MODULE"
 fi
-source "$(conda info --base)/etc/profile.d/conda.sh"
+if [[ -n "$CONDA_INIT_VAR" && -n "${!CONDA_INIT_VAR:-}" ]]; then
+    source "${!CONDA_INIT_VAR}"
+elif command -v conda >/dev/null 2>&1; then
+    source "$(conda info --base)/etc/profile.d/conda.sh"
+else
+    echo "conda not found: set CONDA_MODULE / CONDA_INIT_VAR at the top of this script." >&2
+    exit 1
+fi
+set -u
 
 # Snakemake lives in an environment inside the repo, so nothing touches the
 # user's own conda environments. It is rebuilt when its spec changes.

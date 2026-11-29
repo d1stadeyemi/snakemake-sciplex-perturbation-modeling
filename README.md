@@ -36,6 +36,16 @@ Any extra arguments go straight to Snakemake, for example `--dry-run` to see the
 | Stage | What it does | Output |
 |---|---|---|
 | 1. Data and metadata | Downloads both pertpy versions of sci-Plex3, checks file integrity, and reports cell metadata, gene set and whether the matrix holds raw counts, reading only a sample of cells | `results/00_inspect/` |
+| 2a. Subset and cell QC | Extracts each cell line with harmonized metadata (compound, dose in nM, replicate, vehicle flag), computes per-cell QC metrics, applies the thresholds in the config, and looks up plate and well by barcode | `results/01_subset/`, `results/02_qc/` |
+
+## Which version of the data
+
+pertpy offers two versions of the sci-Plex3 screen. Stage 1 inspects both, and the comparison decided which one the analysis uses.
+
+- **`sciplex3_raw`** (used for analysis) is the authors' processed object. It holds raw counts for 581,777 cells, all from the 24 hour treatment, over 58,347 human genes. It keeps the authors' cell cycle scores and proliferation index, which help separate changes in the share of dividing cells from direct effects on gene regulation.
+- **`srivatsan_2020_sciplex3`** (scPerturb) has 799,317 cells. It also contains a separate 72 hour experiment, about 36,000 cells with no metadata, and 52,636 mouse genes from a combined human and mouse reference. After restricting it to 24 hours, `sciplex3_raw` keeps a median of 91% of its cells per condition, consistent with the authors' additional quality filtering.
+
+scPerturb does record plate and well, which `sciplex3_raw` lacks. The pipeline therefore uses scPerturb only to look up plate and well by cell barcode. The match rate decides whether viability is later normalised per plate or per replicate.
 
 ## Repository layout
 

@@ -21,3 +21,39 @@ datasets:
 inspect:
   n_sample_cells: 5000   # cells sampled per matrix to decide raw counts vs normalized
   seed: 0
+
+# ---------------------------------------------------------------------------
+# Analysis dataset (decided in stage 1, see results/00_inspect/)
+# sciplex3_raw is the authors' processed object: 24 h only, human genes only,
+# after their QC, with proliferation scores. scPerturb is used only to look
+# up plate and well by barcode, which sciplex3_raw lacks.
+# ---------------------------------------------------------------------------
+analysis:
+  source_dataset: sciplex3_raw
+  plate_source: srivatsan_2020_sciplex3   # set to null to skip the plate lookup
+  plate_columns:                          # obs column names in plate_source
+    cell_line: cell_line
+    compound: perturbation
+    dose: dose_value
+    replicate: replicate
+    plate: plate
+    well: well
+    time: time
+  plate_time: 24
+  plate_min_match_rate: 0.9               # below this, viability is normalised per replicate
+  cell_lines: [A549]                      # add K562, MCF7 for the stretch scope
+  columns:                                # obs column names in source_dataset
+    cell_line: cell_type
+    compound: product_name
+    dose: dose
+    replicate: replicate                  # null if the dataset has none
+  vehicle_label: Vehicle
+  dose_to_nM: 1                           # multiply source dose by this to get nM
+  keep_obs: [g1s_score, g2m_score, proliferation_index, size_factor,
+             target, pathway, pathway_level_1, pathway_level_2]
+
+qc:
+  max_pct_mito: 10            # percent of counts from MT- genes
+  max_counts_quantile: 0.99   # drop cells above this UMI quantile (doublet guard)
+  min_genes: 200              # detected genes per cell
+  min_cells_per_condition: 10 # used from stage 2b on to flag thin pseudobulks

@@ -11,16 +11,18 @@ from snakemake.utils import min_version
 min_version("9.0")
 
 
-# Load the default config only when none is given on the command line.
+# Load the default config unless a --configfile is given on the command line.
 # A --configfile is merged into an already loaded config, which would mix the
-# test datasets into the full ones.
-if not config:
+# test datasets into the full ones. Plain --config key=value overrides still
+# apply on top of the default.
+if not workflow.overwrite_configfiles:
 
     configfile: "config/config.yaml"
 
 
 include: "rules/common.smk"
 include: "rules/data.smk"
+include: "rules/preprocess.smk"
 
 
 rule all:

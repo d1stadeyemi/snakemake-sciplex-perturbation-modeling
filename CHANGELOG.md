@@ -18,3 +18,16 @@ Each stage is added on top of the previous one.
 ### Stage 1 fix 2
 
 - README and Snakefile header: use the GitHub repository name `snakemake-sciplex-perturbation-modeling`.
+
+### Stage 1 fix 3
+
+- `inspect_h5ad.py`: read files written in the legacy (pre-0.7) AnnData layout, where `obs` and `var` are HDF5 compound datasets. Falls back to AnnData backed mode for metadata and cell sampling, so the matrix still stays on disk. Crashed on pertpy's `sciplex3.h5ad`.
+
+## Stage 2a: cell line subset, cell QC, plate lookup
+
+- Analysis dataset fixed to `sciplex3_raw` (24 h, human genes, authors' QC, proliferation scores); reasoning in the README.
+- `subset_cell_line`: extracts one cell line in chunks from the backed file, with harmonized metadata (`compound`, `dose_nM`, `replicate`, `is_vehicle`, `condition`) and selected extra columns. Strips stray whitespace from compound names.
+- `qc_cells`: per-cell UMIs, genes and percent mitochondrial counts; filters from the config; report with distributions, cells removed per filter, vehicle counts, thin conditions, replicate imbalance and retention by dose; distribution plots.
+- `plate_join`: strips the batch suffix from barcodes, matches them to scPerturb's 24 h cells, keeps only unique barcodes with consistent labels, and records whether viability can be normalised per plate.
+- `run_pipeline.sh`: conda set up from a configurable module and init script (ISAAC: `anaconda3/2024.06` and `$ANACONDA3_SH`).
+- Snakefile: the default config now loads whenever no `--configfile` is given, so `--config key=value` overrides work.

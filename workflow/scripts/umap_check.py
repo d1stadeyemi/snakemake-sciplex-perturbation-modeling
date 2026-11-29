@@ -22,6 +22,7 @@ Checks, reported as numbers:
     other shifted compound-dose (paper: near HSP90 inhibitors in A549 and K562).
 """
 import argparse
+import itertools
 import json
 
 import anndata
@@ -67,33 +68,56 @@ def knn_enrichment(conn, group, target):
 
 
 def centroid_shifts(P, obs, n_null=200, seed=0):
-    """Per compound x dose: distance of its centroid from the vehicle centroid in residual PC space,
-    against a null of same-size random vehicle subsets. Returns the table and the shift vectors."""
+    """Per compound x dose: distance of its centroid from the vehicle centroid in residual PC space.
+
+    Null with wells (column `well`): one vehicle well from each of two replicates against the
+    remaining vehicle cells, every pair, matching a compound-dose's two wells. Cells within a well
+    share its handling, so a cell-sampling null is too narrow. Without wells, falls back to
+    same-size random vehicle cells. Returns the table, the shift vectors and the null used."""
     rng = np.random.default_rng(seed)
     veh = obs["is_vehicle"].to_numpy(bool)
     V = P[veh]; cv = V.mean(axis=0)
+    use_wells = "well" in obs.columns and obs["well"].notna().all() and obs.loc[veh, "well"].nunique() >= 4
+    if use_wells:
+        vw = obs.loc[veh, ["well", "replicate"]].astype(str)
+        groups = [vw.index[vw.replicate == r] for r in sorted(vw.replicate.unique())]
+        wells_by_rep = [sorted(vw.loc[g, "well"].unique()) for g in groups]
+        pos = pd.Series(np.arange(len(obs)), index=obs.index)
+        well_of = obs["well"].astype(str)
+        null = []
+        combos = itertools.product(*wells_by_rep[:2]) if len(wells_by_rep) >= 2 else ((w,) for w in wells_by_rep[0])
+        for pair in combos:
+            inpair = veh & well_of.isin(pair).to_numpy()
+            rest = veh & ~inpair
+            null.append(np.linalg.norm(P[inpair].mean(axis=0) - P[rest].mean(axis=0)))
+        null = np.array(null)
+        null_kind = f"vehicle well pairs ({len(null)})"
     null_cache, rows, vecs = {}, [], {}
     pos = pd.Series(np.arange(len(obs)), index=obs.index)[~veh]   # positions in P, not in the subset
     for (comp, dose), grp in pos.groupby([obs.loc[~veh, "compound"], obs.loc[~veh, "dose_nM"]], observed=True):
         idx = grp.to_numpy()
         n = len(idx)
-        m = min(n, len(V) // 2)
-        if m not in null_cache:
-            null_cache[m] = np.array([np.linalg.norm(V[rng.choice(len(V), m, replace=False)].mean(axis=0) - cv)
-                                      for _ in range(n_null)])
-        null = null_cache[m]
+        if not use_wells:
+            m = min(n, len(V) // 2)
+            if m not in null_cache:
+                null_cache[m] = np.array([np.linalg.norm(V[rng.choice(len(V), m, replace=False)].mean(axis=0) - cv)
+                                          for _ in range(n_null)])
+            null = null_cache[m]
         shift = P[idx].mean(axis=0) - cv
         d = float(np.linalg.norm(shift))
         rows.append({"compound": comp, "dose_nM": dose, "cells": n, "centroid_distance": d,
                      "null_median": float(np.median(null)), "distance_ratio": d / float(np.median(null)),
-                     "p_empirical": (1 + int((null >= d).sum())) / (n_null + 1)})
+                     "p_empirical": (1 + int((null >= d).sum())) / (len(null) + 1),
+                     "beyond_null_max": bool(d > null.max())})
         vecs[(comp, dose)] = shift
-    return pd.DataFrame(rows), vecs
+    kind = null_kind if use_wells else f"random vehicle cells of the same number ({n_null} draws)"
+    return pd.DataFrame(rows), vecs, kind
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--h5ad", required=True)
+    ap.add_argument("--plate-map", default="", help="plate_map.parquet; enables the well-level null")
     ap.add_argument("--min-frac", type=float, default=0.05)
     ap.add_argument("--n-pcs", type=int, default=25)
     ap.add_argument("--n-neighbors", type=int, default=20)
@@ -107,6 +131,9 @@ def main():
     args = ap.parse_args()
 
     a = anndata.read_h5ad(args.h5ad)
+    if args.plate_map:
+        pm = pd.read_parquet(args.plate_map).set_index("analysis_index")
+        a.obs = a.obs.join(pm[["well"]], how="left")
     cl = str(a.obs["cell_line"].iloc[0])
     X = a.X.tocsr().astype(np.float32)
     n_umi = np.asarray(X.sum(axis=1)).ravel()
@@ -143,7 +170,7 @@ def main():
 
     o = e.obs.copy()
     o["umap1"], o["umap2"] = e.obsm["X_umap"][:, 0], e.obsm["X_umap"][:, 1]
-    cols = [c for c in ["compound", "dose_nM", "replicate", "is_vehicle", "target", "class", "leiden",
+    cols = [c for c in ["compound", "dose_nM", "replicate", "well", "is_vehicle", "target", "class", "leiden",
                         "proliferation_index", "umap1", "umap2"] if c in o.columns]
     o[cols].assign(leiden=o.leiden.astype(str), compound=o.compound.astype(str)).to_parquet(args.out_coords)
     conn = sp.csr_matrix(e.obsp["distances"])  # csr_matrix whatever scanpy returns (newer versions give csr_array)
@@ -158,15 +185,16 @@ def main():
     o["outside_vehicle"] = ~o.leiden.isin(territory)
     shift = (o[~o.is_vehicle].groupby(["compound", "dose_nM"], observed=True)
              .agg(shifted_fraction=("outside_vehicle", "mean"), cls=("class", "first")).reset_index())
-    cdist, vecs = centroid_shifts(e.obsm["X_pca_resid"], o, seed=args.seed)
+    cdist, vecs, null_kind = centroid_shifts(e.obsm["X_pca_resid"], o, seed=args.seed)
+    info["shift_null"] = null_kind
     shift = (cdist.merge(shift, on=["compound", "dose_nM"], how="left")
              .sort_values("distance_ratio", ascending=False))
     shift.to_csv(args.out_shift, sep="\t", index=False)
     info["vehicle_territory_clusters"] = sorted(territory, key=lambda s: int(s))
     info["vehicle_cells_outside_territory"] = round(float(o[o.is_vehicle].outside_vehicle.mean()), 3)
     by_class = shift.groupby(["cls", "dose_nM"]).distance_ratio.median().unstack().round(2)
-    sig = shift[(shift.p_empirical < 0.01) & (shift.cells >= 20)]
-    info["compound_doses_shifted_p01"] = int(len(sig))
+    sig = shift[shift.beyond_null_max & (shift.cells >= 20)]
+    info["compound_doses_shifted_beyond_null"] = int(len(sig))
     info["compound_doses_tested"] = int(len(shift))
 
     comp = o.compound.astype(str)
@@ -204,7 +232,7 @@ def main():
         is_hsp = cand.cls.eq("HSP90 inhibitor").to_numpy()
         ranks = np.flatnonzero(is_hsp) + 1
         info["trametinib_shift_similarity"] = {
-            "candidates_shifted_p01": int(len(cand)),
+            "candidates_shifted": int(len(cand)),
             "hsp90_ranks": ranks.tolist(),
             "hsp90_median_percentile": round(float(np.median(ranks) / len(cand)), 3) if len(ranks) else None,
             "top10": [f"{r.compound} {r.dose_nM:g} nM ({r.cls}, cos {r.cosine_to_trametinib:.2f})"
@@ -266,9 +294,9 @@ def main():
               f"of triamcinolone cells and is {t['share_of_cluster_that_is_triamcinolone']:.0%} triamcinolone.", ""]
     L += ["## Transcriptional shift per compound-dose (paper: HDAC inhibitors the most prominent response)", "",
           "Distance of each compound-dose centroid from the vehicle centroid in the residual PC space, divided by the "
-          "median distance for random vehicle subsets of the same size (1 = no shift). Does not depend on clustering.", "",
-          f"{info['compound_doses_shifted_p01']} of {info['compound_doses_tested']} compound-doses with >= 20 cells are shifted "
-          f"beyond every vehicle permutation (p < 0.01).", "",
+          f"median of the null distances (1 = no shift). Null: {info['shift_null']}. Does not depend on clustering.", "",
+          f"{info['compound_doses_shifted_beyond_null']} of {info['compound_doses_tested']} compound-doses with >= 20 cells are shifted "
+          f"beyond every null distance.", "",
           "Median distance ratio by class and dose:", "", by_class.to_markdown(), "",
           "## Top 20 compound-doses by distance ratio (>= 20 cells)", ""]
     L += [f"- {r.compound} | {r.dose_nM:g} nM ({r.cls}): {r.distance_ratio:.1f}x null, {r.cells} cells, "
@@ -283,7 +311,7 @@ def main():
     if "trametinib_shift_similarity" in info:
         t = info["trametinib_shift_similarity"]
         L += [f"- Direction of response: cosine similarity of each shifted compound-dose's centroid shift to trametinib's "
-              f"(>= 1 uM), over {t['candidates_shifted_p01']} shifted compound-doses. HSP90-inhibitor ranks: "
+              f"(>= 1 uM), over {t['candidates_shifted']} shifted compound-doses. HSP90-inhibitor ranks: "
               f"{t['hsp90_ranks']} (median percentile {t['hsp90_median_percentile']}).",
               "- Most similar: " + "; ".join(t["top10"])]
     if "hdac_10uM_knn_enrichment_self" in info:

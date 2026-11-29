@@ -75,3 +75,16 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - `umap_check.py`: shift measured without clusters. Each compound-dose centroid's distance from vehicle in residual PC space, against 200 same-size random vehicle subsets (distance ratio, empirical p). Replaces the shifted fraction, which at resolution 2 put 19 of 29 clusters in vehicle territory; the shifted fraction is kept for reference.
 - `umap_check.py`: trametinib compared with every shifted compound-dose by the direction of its response (cosine of centroid shifts). The kNN measure underestimates proximity for a compound that forms a tight cluster of its own.
 
+## Stage 3: dose-dependent genes and transcriptional potency
+
+- New `dose_response` rule (`dose_response.py`, results in `results/06_dose_response/`).
+  - **Cell level, as the authors** (`test_drug_dependence`, Notebook10): for each compound, its cells plus all vehicle cells; genes detected in more than 5% of treated or vehicle cells; quasi-Poisson GLM on `log(dose_nM + 0.01)` with a size-factor offset; Holm over all tests of the dose term (their `p.adjust` default). BH also reported.
+  - **Well level**: the same test with wells as samples (counts summed per well, library-size offset, replicate as covariate). Cells in one well are not independent, so the cell-level test can count well-to-well differences as dose effects.
+  - The quasi-Poisson fit is vectorised over genes (IRLS); coefficients and standard errors match statsmodels, and p-values use the t distribution, as R's quasi-Poisson summary does.
+  - **Transcriptional potency**: the lowest dose whose two-well profile lies farther from vehicle than any vehicle-well pair, compared with the lowest dose where viability falls below 0.75.
+- `umap_check.py`: the shift null now uses vehicle wells (one per replicate against the remaining vehicle cells) when the plate lookup is available. The earlier null drew random vehicle cells, ignored well-to-well variation, and called 616 of 752 compound-doses shifted. Shifted means beyond every null distance.
+- `viability.py`:
+  - adds the authors' own toxicity definition (viability < 0.5 at any dose; their 52 of 188 is that count taken as the union over three cell lines, per Notebook4_Figure3.R)
+  - lists a high-confidence toxic set: toxic at the top dose under all three plate corrections
+- All rules: the script each rule runs is now one of its inputs. Snakemake's code check covers a rule's shell command, not the scripts it calls, so editing a script alone did not trigger a rerun.
+

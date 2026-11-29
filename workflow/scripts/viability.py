@@ -183,12 +183,16 @@ def main():
     chosen = args.normalisation if args.normalisation != "auto" else diag.sort_values("ccc", ascending=False).method.iloc[0]
     wells["norm_cells"] = wells[f"norm_{chosen}"]
     wells.to_csv(args.out_wells, sep="\t", index=False)
-    calls = {}
+    calls, any_dose = {}, {}
     for m in methods:
         f_m, d_m = fit_compounds(wells, f"norm_{m}")
         calls[m] = d_m[d_m.dose_nM == d_m.dose_nM.max()].set_index("compound").viability_model
+        any_dose[m] = d_m.groupby("compound").viability_model.min()
     calls = pd.DataFrame(calls)
+    any_dose = pd.DataFrame(any_dose)
+    high_conf = calls.index[calls.le(args.toxic_threshold).all(axis=1)].tolist()
     diag["toxic_at_top_dose"] = [int((calls[m] <= args.toxic_threshold).sum()) for m in diag.method]
+    diag["toxic_at_any_dose"] = [int((any_dose[m] < args.toxic_threshold).sum()) for m in diag.method]
     raw_top = wells[~wells.is_vehicle & (wells.dose_nM == wells.dose_nM.max())].pivot_table(
         index="compound", columns="replicate", values="cells", aggfunc="sum", observed=True)
     raw_veh = wells[wells.is_vehicle].groupby("replicate", observed=True).cells.mean()
@@ -222,7 +226,7 @@ def main():
     toxic = fits.viability_model_top_dose <= args.toxic_threshold
     tox_consistent = int((toxic & ~fits.replicate_discordant.fillna(False)).sum())
     info = {"cell_line": cl, "normalisation": "per_plate" if use_plate else "per_replicate",
-            "plate_correction": chosen, "plate_correction_selection": args.normalisation,
+            "plate_correction": chosen, "toxic_all_corrections": high_conf, "plate_correction_selection": args.normalisation,
             "correction_diagnostics": diag.to_dict(orient="records"),
             "cells_without_plate": unmatched, "wells": int(len(wells)), "vehicle_wells": int(len(veh)),
             "compounds": n, "fits_ok": int(fits.fit_ok.sum()),
@@ -261,6 +265,11 @@ def main():
          f"Used: **{chosen}** ({'selected by concordance' if args.normalisation == 'auto' else 'set in config'}). "
          f"Raw mean cells per vehicle well by replicate: "
          + ", ".join(f"{k} {v:.0f}" for k, v in raw_veh.items()) + ".", "",
+         f"`toxic_at_any_dose` is the authors' definition (viability < {args.toxic_threshold:g} at any dose; "
+         "Notebook4_Figure3.R). Their 52 of 188 is that count taken as the union over A549, K562 and MCF7, "
+         "so a single line is not directly comparable.", "",
+         f"**High-confidence toxic** (viability <= {args.toxic_threshold:g} at the top dose under all three corrections): "
+         f"{len(high_conf)} compounds: {', '.join(high_conf) if high_conf else 'none'}.", "",
          f"Compounds whose toxic call (viability <= {args.toxic_threshold:g} at top dose) depends on the correction: {len(changed)}", ""]
     if len(changed):
         L += ["| compound | " + " | ".join(calls.columns) + " | raw cells at top dose by replicate |",
@@ -274,7 +283,7 @@ def main():
          f"- Curves fitted: {info['fits_ok']} of {n} compounds.",
          f"- Viability <= {args.toxic_threshold:g} at the top dose: **{tox_model} of {n} ({tox_model / max(n, 1):.0%})** "
          f"by the fitted curve, {tox_emp} by raw normalised counts.",
-         "  The paper reports 52 of 188 compounds (27%) with a decrease of 50% or more at the highest dose.",
+         "  For comparison with the paper see the plate correction section (their 52 is a union over three lines).",
          f"- Of those toxic calls, {tox_consistent} have replicates within {args.max_replicate_gap:g} of each other at the top dose; "
          f"the rest rest on one replicate (listed below).", "",
          "## Most toxic at the top dose (fitted curve)", "",

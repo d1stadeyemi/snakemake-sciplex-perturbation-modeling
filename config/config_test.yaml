@@ -59,3 +59,9 @@ markers:                      # pilot: dexamethasone and nutlin-3a responses fro
     compounds: ["Nutlin"]
     genes: [CDKN1A, MDM2]
     direction: up
+
+dose_response:                # stage 3 (test_drug_dependence in the authors' Notebook10)
+  min_frac: 0.05              # genes detected in > 5% of treated or vehicle cells
+  pseudodose: 0.01            # covariate log(dose_nM + 0.01), as the authors
+  alpha: 0.05
+  viability_level: 0.75       # lowest dose with viability below this = lowest cytotoxic dose

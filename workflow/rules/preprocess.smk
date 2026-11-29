@@ -14,13 +14,13 @@ wildcard_constraints:
 rule subset_cell_line:
     """Extract one cell line with harmonized metadata (raw counts kept)."""
     input:
+        code=f"{workflow.basedir}/scripts/subset_cell_line.py",
         h5ad=f"{DATA}/raw/{SOURCE}.h5ad",
     output:
         h5ad=f"{RES}/01_subset/{{cell_line}}/cells.h5ad",
         summary=f"{RES}/01_subset/{{cell_line}}/cells_per_condition.tsv",
         info=f"{RES}/01_subset/{{cell_line}}/subset_summary.json",
     params:
-        script=f"{workflow.basedir}/scripts/subset_cell_line.py",
         cols=ANA["columns"],
         rep=lambda w: ANA["columns"].get("replicate") or "null",
         vehicle=ANA["vehicle_label"],
@@ -34,7 +34,7 @@ rule subset_cell_line:
         mem_mb=48000,
         runtime=90,
     shell:
-        "python {params.script} --h5ad {input.h5ad} --cell-line {wildcards.cell_line} "
+        "python {input.code} --h5ad {input.h5ad} --cell-line {wildcards.cell_line} "
         "--col-cell-line {params.cols[cell_line]} --col-compound {params.cols[compound]} "
         "--col-dose {params.cols[dose]} --col-replicate {params.rep} "
         "--vehicle-label '{params.vehicle}' --dose-to-nM {params.factor} --keep-obs {params.keep} "
@@ -44,6 +44,7 @@ rule subset_cell_line:
 rule qc_cells:
     """Per-cell QC metrics, filtering, report and plots."""
     input:
+        code=f"{workflow.basedir}/scripts/qc_cells.py",
         h5ad=rules.subset_cell_line.output.h5ad,
     output:
         h5ad=f"{RES}/02_qc/{{cell_line}}/cells_qc.h5ad",
@@ -53,7 +54,6 @@ rule qc_cells:
         plot=f"{RES}/02_qc/{{cell_line}}/qc_distributions.png",
         info=f"{RES}/02_qc/{{cell_line}}/qc_summary.json",
     params:
-        script=f"{workflow.basedir}/scripts/qc_cells.py",
         qc=QC,
         mads=QC.get("mito_n_mads", 3),
         apply=str(QC.get("apply_filters", False)).lower(),
@@ -65,7 +65,7 @@ rule qc_cells:
         mem_mb=32000,
         runtime=60,
     shell:
-        "python {params.script} --h5ad {input.h5ad} "
+        "python {input.code} --h5ad {input.h5ad} "
         "--max-pct-mito {params.qc[max_pct_mito]} --mito-n-mads {params.mads} "
         "--max-counts-quantile {params.qc[max_counts_quantile]} "
         "--min-genes {params.qc[min_genes]} --min-cells-per-condition {params.qc[min_cells_per_condition]} "
@@ -81,12 +81,12 @@ if PLATE_SOURCE:
         input:
             analysis=f"{RES}/00_inspect/{SOURCE}/obs.parquet",
             plate=f"{RES}/00_inspect/{PLATE_SOURCE}/obs.parquet",
+            code=f"{workflow.basedir}/scripts/plate_join.py",
         output:
             mapping=f"{RES}/01_subset/plate_map.parquet",
             report=f"{RES}/01_subset/plate_join_report.md",
             info=f"{RES}/01_subset/plate_join_summary.json",
         params:
-            script=f"{workflow.basedir}/scripts/plate_join.py",
             a=ANA["columns"],
             p=ANA.get("plate_columns", {}),
             t=ANA.get("plate_time", 24),
@@ -100,7 +100,7 @@ if PLATE_SOURCE:
             mem_mb=16000,
             runtime=30,
         shell:
-            "python {params.script} --analysis-obs {input.analysis} --plate-obs {input.plate} "
+            "python {input.code} --analysis-obs {input.analysis} --plate-obs {input.plate} "
             "--a-cols {params.a[cell_line]} {params.a[compound]} {params.a[dose]} {params.a[replicate]} "
             "--p-cols {params.p[cell_line]} {params.p[compound]} {params.p[dose]} {params.p[replicate]} "
             "{params.p[plate]} {params.p[well]} --p-time-col {params.p[time]} --p-time {params.t} "

@@ -24,6 +24,7 @@ include: "rules/common.smk"
 include: "rules/data.smk"
 include: "rules/preprocess.smk"
 include: "rules/stage2b.smk"
+include: "rules/dose_response.smk"
 
 
 rule all:

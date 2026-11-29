@@ -41,6 +41,7 @@ rule download_dataset:
 rule inspect_dataset:
     """Report metadata, gene set and count type without loading the full matrix."""
     input:
+        code=f"{workflow.basedir}/scripts/inspect_h5ad.py",
         h5ad=rules.download_dataset.output.h5ad,
     output:
         report=f"{RES}/00_inspect/{{dataset}}/report.txt",
@@ -49,7 +50,6 @@ rule inspect_dataset:
         var=f"{RES}/00_inspect/{{dataset}}/var.parquet",
         conditions=f"{RES}/00_inspect/{{dataset}}/conditions.tsv",
     params:
-        script=f"{workflow.basedir}/scripts/inspect_h5ad.py",
         outdir=lambda w, output: os.path.dirname(output.report),
         n_sample=config["inspect"]["n_sample_cells"],
         seed=config["inspect"]["seed"],
@@ -61,7 +61,7 @@ rule inspect_dataset:
         mem_mb=32000,
         runtime=60,
     shell:
-        "python {params.script} "
+        "python {input.code} "
         "--h5ad {input.h5ad} --outdir {params.outdir} "
         "--n-sample {params.n_sample} --seed {params.seed} > {log} 2>&1"
 
@@ -69,16 +69,16 @@ rule inspect_dataset:
 rule compare_datasets:
     """Side-by-side table of all inspected datasets, to choose which version to build on."""
     input:
-        expand(f"{RES}/00_inspect/{{dataset}}/summary.json", dataset=DATASETS),
+        summaries=expand(f"{RES}/00_inspect/{{dataset}}/summary.json", dataset=DATASETS),
+        code=f"{workflow.basedir}/scripts/compare_inspections.py",
     output:
         f"{RES}/00_inspect/comparison.md",
     params:
-        script=f"{workflow.basedir}/scripts/compare_inspections.py",
         names=DATASETS,
     log:
         f"{LOGS}/compare_datasets.log",
     conda:
         "../envs/inspect.yaml"
     shell:
-        "python {params.script} "
-        "--summaries {input} --names {params.names} --out {output} > {log} 2>&1"
+        "python {input.code} "
+        "--summaries {input.summaries} --names {params.names} --out {output} > {log} 2>&1"

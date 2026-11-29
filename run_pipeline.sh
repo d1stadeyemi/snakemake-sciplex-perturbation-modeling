@@ -47,6 +47,17 @@ mkdir -p logs
 set +u
 if [[ -n "$CONDA_MODULE" ]]; then
     type module >/dev/null 2>&1 || source /etc/profile.d/modules.sh 2>/dev/null || true
+    # sbatch copies the submitting shell's environment. Clear any conda already
+    # loaded there (another module version, an activated env) so it cannot
+    # shadow the one configured above.
+    base="${CONDA_MODULE%%/*}"
+    for _ in 1 2 3 4 5; do
+        module list 2>&1 | grep -q "${base}/" || break
+        module unload "$base" 2>/dev/null || break
+    done
+    PATH=$(printf '%s' "$PATH" | tr ':' '\n' | grep -v "/${base}/" | paste -sd: -)
+    unset CONDA_EXE CONDA_PREFIX CONDA_SHLVL CONDA_DEFAULT_ENV CONDA_PYTHON_EXE _CE_M _CE_CONDA "$CONDA_INIT_VAR"
+    unset -f conda __conda_exe __conda_activate __conda_reactivate __conda_hashr 2>/dev/null || true
     module load "$CONDA_MODULE"
 fi
 if [[ -n "$CONDA_INIT_VAR" && -n "${!CONDA_INIT_VAR:-}" ]]; then
@@ -58,6 +69,7 @@ else
     exit 1
 fi
 set -u
+echo "[$(date)] using $(conda --version) from ${CONDA_EXE:-$(command -v conda)}"
 
 # Snakemake lives in an environment inside the repo, so nothing touches the
 # user's own conda environments. It is rebuilt when its spec changes.

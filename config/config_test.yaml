@@ -30,7 +30,8 @@ analysis:
   keep_obs: [percent_mito, well]
 
 qc:
-  max_pct_mito: 10
+  max_pct_mito: auto
+  mito_n_mads: 3
   max_counts_quantile: 0.99
   min_genes: 200
   min_cells_per_condition: 10

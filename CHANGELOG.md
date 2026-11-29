@@ -31,3 +31,9 @@ Each stage is added on top of the previous one.
 - `plate_join`: strips the batch suffix from barcodes, matches them to scPerturb's 24 h cells, keeps only unique barcodes with consistent labels, and records whether viability can be normalised per plate.
 - `run_pipeline.sh`: conda set up from a configurable module and init script (ISAAC: `anaconda3/2024.06` and `$ANACONDA3_SH`).
 - Snakefile: the default config now loads whenever no `--configfile` is given, so `--config key=value` overrides work.
+
+### Stage 2a fix 1
+
+- `qc_cells`: mitochondrial cap is now data-driven by default (`max_pct_mito: auto`, median + 3 MAD per cell line). A fixed 10% cap removed 92% of A549 cells because this sci-RNA-seq3 data has a unimodal mitochondrial fraction centred near 20%. A fixed percent is still accepted.
+- QC report lists at most 40 thin conditions (the full set is in `qc_by_condition.tsv`).
+- `run_pipeline.sh`: before loading the configured conda module, unloads any other version, removes old conda paths and functions inherited from the submitting shell, then logs the conda version and path in use.

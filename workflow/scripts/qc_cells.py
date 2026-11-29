@@ -3,7 +3,10 @@
 
 Metrics per cell: total counts (UMIs), detected genes, percent mitochondrial
 counts (genes starting with MT-). Filters, all from the config:
-  pct_mito <= max_pct_mito, n_genes >= min_genes,
+  pct_mito <= cap, where the cap is either a fixed percent or, with
+    max_pct_mito = auto, median + mito_n_mads * MAD of this cell line
+    (MAD scaled by 1.4826 to match a standard deviation for normal data),
+  n_genes >= min_genes,
   total counts <= the max_counts_quantile of this cell line (doublet guard).
 
 Outputs: filtered .h5ad, per-cell metrics, per-condition before/after table,
@@ -28,7 +31,8 @@ def quantiles(x, qs=(0.01, 0.05, 0.25, 0.5, 0.75, 0.95, 0.99)):
 def main():
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--h5ad", required=True)
-    ap.add_argument("--max-pct-mito", type=float, required=True)
+    ap.add_argument("--max-pct-mito", required=True, help="a percent, or 'auto' for a MAD-based cap")
+    ap.add_argument("--mito-n-mads", type=float, default=3.0)
     ap.add_argument("--max-counts-quantile", type=float, required=True)
     ap.add_argument("--min-genes", type=int, required=True)
     ap.add_argument("--min-cells-per-condition", type=int, required=True)
@@ -50,10 +54,18 @@ def main():
     mito = np.asarray(X[:, mt].sum(axis=1)).ravel() if mt.any() else np.zeros(adata.n_obs)
     pct_mito = np.divide(mito, n_counts, out=np.zeros_like(n_counts, dtype=float), where=n_counts > 0) * 100
     count_cap = float(np.quantile(n_counts, args.max_counts_quantile))
+    if str(args.max_pct_mito).lower() in {"auto", "none", "null"}:
+        med = float(np.median(pct_mito))
+        mad = float(np.median(np.abs(pct_mito - med))) * 1.4826
+        mito_cap = min(med + args.mito_n_mads * mad, 100.0)
+        mito_rule = f"median {med:.1f} + {args.mito_n_mads:g} x MAD {mad:.1f}"
+    else:
+        mito_cap = float(args.max_pct_mito)
+        mito_rule = "fixed"
 
     m = adata.obs[["compound", "dose_nM", "replicate", "is_vehicle"]].copy()
     m["n_counts"], m["n_genes"], m["pct_mito"] = n_counts, n_genes, pct_mito
-    m["fail_mito"] = pct_mito > args.max_pct_mito
+    m["fail_mito"] = pct_mito > mito_cap
     m["fail_genes"] = n_genes < args.min_genes
     m["fail_counts"] = n_counts > count_cap
     m["pass_qc"] = ~(m.fail_mito | m.fail_genes | m.fail_counts)
@@ -79,7 +91,7 @@ def main():
     kept = adata[m["pass_qc"].to_numpy()].copy()
     for name, val in [("n_counts", n_counts), ("n_genes", n_genes), ("pct_mito", pct_mito)]:
         kept.obs[name] = val[m["pass_qc"].to_numpy()]
-    kept.uns["qc"] = {"max_pct_mito": args.max_pct_mito, "count_cap": count_cap,
+    kept.uns["qc"] = {"mito_cap": mito_cap, "mito_rule": mito_rule, "count_cap": count_cap,
                       "min_genes": args.min_genes}
     kept.write_h5ad(args.out_h5ad, compression="gzip")
 
@@ -92,9 +104,9 @@ def main():
     ax[1].axvline(args.min_genes, color="red", ls="--", label=f"min {args.min_genes}")
     ax[1].set(xlabel="genes detected", title="Genes"); ax[1].legend()
     ax[2].hist(pct_mito, bins=80, color="#C44E52")
-    ax[2].axvline(args.max_pct_mito, color="red", ls="--", label=f"max {args.max_pct_mito}%")
+    ax[2].axvline(mito_cap, color="red", ls="--", label=f"max {mito_cap:.1f}%")
     ax[2].set(xlabel="% mitochondrial counts", title="Mitochondrial"); ax[2].legend()
-    sc = ax[3].scatter(n_counts, n_genes, c=pct_mito, s=1, cmap="viridis", vmax=max(args.max_pct_mito * 2, 1),
+    sc = ax[3].scatter(n_counts, n_genes, c=pct_mito, s=1, cmap="viridis", vmax=max(mito_cap, 1),
                        rasterized=True)
     ax[3].set(xscale="log", yscale="log", xlabel="UMIs", ylabel="genes", title="Counts vs genes")
     fig.colorbar(sc, ax=ax[3], label="% mito")
@@ -110,6 +122,7 @@ def main():
         "cell_line": cl, "n_before": int(adata.n_obs), "n_after": int(kept.n_obs),
         "frac_kept": round(kept.n_obs / adata.n_obs, 4),
         "mt_genes_found": int(mt.sum()), "count_cap": round(count_cap, 1),
+        "mito_cap": round(mito_cap, 2), "mito_rule": mito_rule,
         "removed_by": {"mito": int(m.fail_mito.sum()), "genes": int(m.fail_genes.sum()),
                        "counts": int(m.fail_counts.sum())},
         "n_counts": quantiles(n_counts), "n_genes": quantiles(n_genes), "pct_mito": quantiles(pct_mito),
@@ -124,7 +137,7 @@ def main():
          f"Cells: {adata.n_obs} before, {kept.n_obs} after ({summary['frac_kept']:.1%} kept).",
          f"Mitochondrial genes found: {mt.sum()} (names starting with MT-).", "",
          "## Thresholds", "",
-         f"- % mitochondrial counts <= {args.max_pct_mito}: removes {m.fail_mito.sum()} cells",
+         f"- % mitochondrial counts <= {mito_cap:.1f} ({mito_rule}): removes {m.fail_mito.sum()} cells",
          f"- genes detected >= {args.min_genes}: removes {m.fail_genes.sum()} cells",
          f"- UMIs <= {count_cap:.0f} (the {args.max_counts_quantile:.0%} quantile): removes {m.fail_counts.sum()} cells",
          "",
@@ -138,7 +151,10 @@ def main():
           f"{veh.pass_qc.sum()} vehicle cells kept of {len(veh)}; "
           + ", ".join(f"{r}: {int(n)}" for r, n in veh[veh.pass_qc].groupby("replicate", observed=True).size().items()),
           "", f"## Conditions below {args.min_cells_per_condition} cells after QC ({len(thin)})", ""]
-    L += [f"- {r.compound} | {r.dose_nM:g} nM | {r.replicate}: {int(r.n_after)} cells" for r in thin.itertuples()] or ["none"]
+    L += [f"- {r.compound} | {r.dose_nM:g} nM | {r.replicate}: {int(r.n_after)} cells"
+          for r in thin.sort_values("n_after").head(40).itertuples()] or ["none"]
+    if len(thin) > 40:
+        L.append(f"- ... and {len(thin) - 40} more (see the conditions table)")
     L += ["", f"## Compound-dose pairs where one replicate has over 3x the cells of the other ({len(unbalanced)})", ""]
     L += [f"- {r.compound} | {r.dose_nM:g} nM: ratio {r.replicate_ratio:.1f}" for r in unbalanced.head(40).itertuples()] or ["none"]
     if len(unbalanced) > 40:

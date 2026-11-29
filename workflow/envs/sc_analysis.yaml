@@ -2,7 +2,7 @@ channels:
   - conda-forge
   - nodefaults
 dependencies:
-  - python=3.12
+  - python=3.13              # scanpy 1.13 requires Python >= 3.13
   - anndata=0.13
   - scanpy=1.13
   - python-igraph=1.0

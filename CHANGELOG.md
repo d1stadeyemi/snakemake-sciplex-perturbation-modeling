@@ -45,3 +45,7 @@ Each stage is added on top of the previous one.
 - `viability`: Python translation of the authors' `count_cells` and LL.4 dose-response fit, normalised per culture plate and replicate, using cells before QC. Reports viability per dose, EC50 (only where the curve drops by at least 25%), and the number of compounds halving viability at the top dose (paper: 52 of 188).
 - `umap_check`: normalisation, HVGs, PCA, UMAP and Leiden; quantifies the triamcinolone cluster (paper: 95%), the shift of each compound-dose away from vehicle territory (HDAC inhibitors expected on top) and trametinib's proximity to HSP90 inhibitors.
 - New conda environment `sc_analysis.yaml` (scanpy 1.13, statsmodels 0.15, leidenalg).
+
+### Stage 2b fix 1
+
+- `sc_analysis.yaml`: Python 3.13 (scanpy 1.13 requires Python >= 3.13; the environment could not be solved with 3.12). Stage 2b was tested locally on Python 3.13.

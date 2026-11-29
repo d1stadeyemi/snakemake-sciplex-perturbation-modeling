@@ -58,7 +58,7 @@ def knn_enrichment(conn, group, target):
     if group.sum() == 0 or target.sum() == 0:
         return np.nan, np.nan
     rows = conn[np.flatnonzero(group)]
-    share = np.asarray(rows @ target.astype(float)).ravel() / np.maximum(rows.getnnz(axis=1), 1)
+    share = np.asarray(rows @ target.astype(float)).ravel() / np.maximum(np.diff(rows.indptr), 1)
     observed = float(share.mean())
     return observed, observed / float(target.mean())
 
@@ -78,7 +78,7 @@ def main():
     ap.add_argument("--out-json", required=True)
     args = ap.parse_args()
 
-    a = sc.read_h5ad(args.h5ad)
+    a = anndata.read_h5ad(args.h5ad)
     cl = str(a.obs["cell_line"].iloc[0])
     X = a.X.tocsr().astype(np.float32)
     n_umi = np.asarray(X.sum(axis=1)).ravel()
@@ -118,7 +118,7 @@ def main():
     cols = [c for c in ["compound", "dose_nM", "replicate", "is_vehicle", "target", "class", "leiden",
                         "proliferation_index", "umap1", "umap2"] if c in o.columns]
     o[cols].assign(leiden=o.leiden.astype(str), compound=o.compound.astype(str)).to_parquet(args.out_coords)
-    conn = e.obsp["distances"].tocsr().copy()
+    conn = sp.csr_matrix(e.obsp["distances"])  # csr_matrix whatever scanpy returns (newer versions give csr_array)
     conn.data = np.ones_like(conn.data)  # neighbour indicator, not distance
 
     info = {"cell_line": cl, "cells": int(e.n_obs), "expressed_genes": int(keep.sum()),

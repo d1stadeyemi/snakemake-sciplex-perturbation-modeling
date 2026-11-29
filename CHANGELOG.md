@@ -58,3 +58,7 @@ Each stage is added on top of the previous one.
 - New `marker_check` rule: log2 fold change against vehicle from pseudobulk CPM for marker sets set in the config, at each dose and per replicate, with pass or fail at the top dose.
 - `viability.py`: per-replicate viability at the top dose; toxic calls where replicates differ by more than `viability.max_replicate_gap` (default 0.5) are flagged and listed.
 
+### Stage 2c fix 1
+
+- `umap_check.py`: the kNN graph from scanpy 1.13 is a `scipy.sparse.csr_array`, which has no `getnnz`; convert to `csr_matrix` and count neighbours from `indptr`. Crashed on the full A549 data.
+

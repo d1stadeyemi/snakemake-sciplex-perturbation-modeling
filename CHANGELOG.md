@@ -88,3 +88,10 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
   - lists a high-confidence toxic set: toxic at the top dose under all three plate corrections
 - All rules: the script each rule runs is now one of its inputs. Snakemake's code check covers a rule's shell command, not the scripts it calls, so editing a script alone did not trigger a rerun.
 
+### Stage 3b: potency judged against vehicle-well noise
+
+- Transcriptional potency now comes from the embedding shift (residual PC centroid beyond every vehicle-well pair, computed in the embedding step). The whole-transcriptome distance on two wells it replaces found a response for only 48 of 188 compounds and missed triamcinolone, whose response is focused on fewer genes.
+- Cytotoxic dose: cells per well relative to vehicle below every vehicle-well pair (one well per replicate) and below 0.75. A fixed 0.75 alone sat within vehicle-well variation (CV about 0.25).
+- Compounds that leave too few cells (< 20) to score transcription from their cytotoxic dose on are counted separately, not as "no transcriptional change".
+- The cells-versus-wells plot now uses Holm on both axes; it previously set cell-level Holm against well-level BH.
+

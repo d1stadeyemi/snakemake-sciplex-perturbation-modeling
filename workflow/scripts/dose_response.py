@@ -14,16 +14,18 @@ dose effects (pseudoreplication). The well-level test repeats it with wells as
 samples: counts summed per well, the same genes, quasi-Poisson on
 log(dose_nM + 0.01) + replicate with a library-size offset.
 
-Transcriptional potency: for each compound and dose, distance of the two-well
-mean profile (log2 CPM, genes with mean CPM >= 10 in vehicle wells) from the
-vehicle mean, against a null of one vehicle well per replicate vs the remaining
-vehicle wells. The lowest dose beyond the null maximum is the lowest effective
-transcriptional dose, compared with the lowest dose at which viability falls
-to the given level.
+Potency, both against vehicle wells (one well per replicate, every pair):
+transcriptional shift is the lowest dose whose embedding centroid lies beyond
+every vehicle-well pair (embedding step); cytotoxicity is the lowest dose whose
+cells per well, relative to vehicle, fall below every vehicle-well pair and
+below --viability-level. The earlier whole-transcriptome distance on two wells
+missed focused responses (triamcinolone), and a fixed 0.75 cut-off sat within
+vehicle-well noise.
 """
 import argparse
 import itertools
 import json
+import re
 
 import anndata
 import matplotlib
@@ -98,7 +100,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--h5ad", required=True, help="cells_qc.h5ad (all cells kept when QC filters are off)")
     ap.add_argument("--plate-map", default="")
-    ap.add_argument("--viability-doses", required=True, help="viability_by_dose.tsv")
+    ap.add_argument("--viability-doses", required=True, help="viability_by_dose.tsv (kept for reference)")
+    ap.add_argument("--well-counts", required=True, help="well_counts.tsv from the viability step")
+    ap.add_argument("--embedding-shift", required=True, help="shifted_fraction.tsv from the embedding step")
+    ap.add_argument("--min-cells-tx", type=int, default=20)
     ap.add_argument("--viability-fits", required=True, help="dose_response_fits.tsv")
     ap.add_argument("--min-frac", type=float, default=0.05)
     ap.add_argument("--pseudodose", type=float, default=0.01)
@@ -188,35 +193,37 @@ def main():
     cell.to_parquet(args.out_cell, index=False)
     well.to_parquet(args.out_well, index=False)
 
-    # ---- transcriptional potency from well profiles
-    cpm = WB.multiply(1e6 / np.maximum(wells.lib.to_numpy(), 1)[:, None]).tocsr()
-    expr = np.asarray(cpm[vw].mean(axis=0)).ravel() >= 10
-    L = np.log2(cpm[:, expr].toarray() + 1)
-    vrep = wells.replicate.to_numpy()[vw]
-    reps_u = sorted(set(vrep))
-    if len(reps_u) >= 2:
-        pairs = list(itertools.product(*[vw[vrep == r] for r in reps_u[:2]]))
+    # ---- potency: transcription (embedding shift, well null) vs cytotoxicity (well counts, well null)
+    emb = pd.read_csv(args.embedding_shift, sep="\t")
+    emb["compound"] = emb["compound"].astype(str)
+    wc = pd.read_csv(args.well_counts, sep="\t")
+    wc["compound"] = wc["compound"].astype(str)
+    wc["replicate"] = wc["replicate"].astype(str)
+    vwc = wc[wc.is_vehicle.astype(bool)]
+    vmean_cells = float(vwc.norm_cells.mean())
+    # null for a compound-dose (one well per replicate): every vehicle pair, one well from each replicate,
+    # mean normalised count relative to the remaining vehicle wells
+    reps_v = sorted(vwc.replicate.unique())
+    groups = [vwc[vwc.replicate == r] for r in reps_v[:2]]
+    via_null = []
+    if len(groups) == 2:
+        for i, j in itertools.product(groups[0].index, groups[1].index):
+            rest = vwc.drop(index=[i, j])
+            via_null.append(vwc.loc[[i, j], "norm_cells"].mean() / rest.norm_cells.mean())
     else:
-        pairs = [(w,) for w in vw]
-    null = []
-    for pr in pairs:
-        rest = np.setdiff1d(vw, pr)
-        null.append(np.linalg.norm(L[list(pr)].mean(axis=0) - L[rest].mean(axis=0)))
-    null = np.array(null)
-    thr = float(null.max())
-    vmean = L[vw].mean(axis=0)
-
-    vd = pd.read_csv(args.viability_doses, sep="\t")
+        for i in vwc.index:
+            via_null.append(vwc.loc[i, "norm_cells"] / vwc.drop(index=i).norm_cells.mean())
+    via_null = np.array(via_null)
+    via_floor = float(via_null.min())
     vf = pd.read_csv(args.viability_fits, sep="\t").set_index("compound")
     rows_s = []
     for comp in compounds:
-        cw = wells[(wells.compound == comp) & ~wells.is_vehicle]
-        dists = {}
-        for d, g in cw.groupby("dose_nM"):
-            dists[d] = float(np.linalg.norm(L[g.index.to_numpy()].mean(axis=0) - vmean))
-        led_tx = next((d for d in sorted(dists) if dists[d] > thr), np.nan)
-        v = vd[vd.compound == comp].sort_values("dose_nM")
-        led_via = next((r.dose_nM for r in v.itertuples() if r.viability_model < args.viability_level), np.nan)
+        e = emb[(emb.compound == comp) & (emb.cells >= args.min_cells_tx)].sort_values("dose_nM")
+        led_tx = next((r.dose_nM for r in e.itertuples() if bool(r.beyond_null_max)), np.nan)
+        g = wc[(wc.compound == comp) & ~wc.is_vehicle.astype(bool)]
+        via = (g.groupby("dose_nM").norm_cells.mean() / vmean_cells).sort_index()
+        hit = (via < via_floor) & (via < args.viability_level)
+        led_via = float(hit.index[hit.to_numpy()][0]) if hit.any() else np.nan
         c_sig = cell[(cell.compound == comp)]
         w_sig = well[(well.compound == comp)]
         cs = set(c_sig.gene[c_sig.q_holm < args.alpha]); ws = set(w_sig.gene[w_sig.q_bh < args.alpha])
@@ -226,9 +233,12 @@ def main():
                        "cell_level_holm": len(cs), "cell_level_bh": int((c_sig.q_bh < args.alpha).sum()),
                        "well_level_holm": int((w_sig.q_holm < args.alpha).sum()), "well_level_bh": len(ws),
                        "cell_holm_also_well_bh": len(cs & ws),
-                       **{f"tx_distance_{int(d)}nM": round(x / float(np.median(null)), 2) for d, x in dists.items()},
+                       **{f"shift_{int(r.dose_nM)}nM": round(float(r.distance_ratio), 2) for r in e.itertuples()},
+                       **{f"viability_{int(d)}nM": round(float(v), 3) for d, v in via.items()},
                        "lowest_tx_dose_nM": led_tx, "lowest_cytotoxic_dose_nM": led_via,
-                       "viability_top_dose": float(v.viability_model.iloc[-1]) if len(v) else np.nan,
+                       "tx_unscored_from_cytotoxic_dose": bool(pd.notna(led_via) and pd.isna(led_tx)
+                                                               and not (e.dose_nM >= led_via).any()),
+                       "viability_top_dose": float(via.iloc[-1]) if len(via) else np.nan,
                        "viability_ec50_nM": float(vf.loc[comp, "ec50"]) if comp in vf.index and vf.loc[comp, "ec50_reliable"] else np.nan})
     summ = pd.DataFrame(rows_s).sort_values("well_level_bh", ascending=False)
     summ.to_csv(args.out_summary, sep="\t", index=False)
@@ -242,7 +252,9 @@ def main():
     same = int((both.lowest_tx_dose_nM == both.lowest_cytotoxic_dose_nM).sum())
     later = int((both.lowest_tx_dose_nM > both.lowest_cytotoxic_dose_nM).sum())
     tx_only = int((summ.lowest_tx_dose_nM.notna() & summ.lowest_cytotoxic_dose_nM.isna()).sum())
-    via_only = int((summ.lowest_tx_dose_nM.isna() & summ.lowest_cytotoxic_dose_nM.notna()).sum())
+    unscored = summ.tx_unscored_from_cytotoxic_dose.astype(bool)
+    via_only = int((summ.lowest_tx_dose_nM.isna() & summ.lowest_cytotoxic_dose_nM.notna() & ~unscored).sum())
+    via_unscored = int(unscored.sum())
     fold = np.log10(both.lowest_cytotoxic_dose_nM / both.lowest_tx_dose_nM)
     info = {"cell_line": cl, "cells": int(a.n_obs), "compounds": len(compounds), "wells": int(len(wells)),
             "vehicle_wells": int(len(vw)), "tests": int(len(cell)),
@@ -254,28 +266,35 @@ def main():
                                     "well_bh": int((well.q_bh < args.alpha).sum())},
             "compounds_with_response": {"cell_holm": int((summ.cell_level_holm > 0).sum()),
                                         "well_bh": int((summ.well_level_bh > 0).sum()),
-                                        "transcriptional_distance": int(summ.lowest_tx_dose_nM.notna().sum())},
+                                        "transcriptional_shift": int(summ.lowest_tx_dose_nM.notna().sum()),
+                                        "cytotoxic": int(summ.lowest_cytotoxic_dose_nM.notna().sum())},
             "potency": {"viability_level": args.viability_level, "transcription_first": earlier,
                         "same_dose": same, "cytotoxicity_first": later,
                         "transcription_only": tx_only, "cytotoxicity_only": via_only,
+                        "cytotoxic_too_few_cells_to_score_transcription": via_unscored,
                         "median_log10_fold_tx_earlier": float(np.median(fold)) if len(fold) else None},
-            "tx_null": {"vehicle_well_pairs": int(len(null)), "median": float(np.median(null)), "max": thr},
+            "viability_null": {"vehicle_well_pairs": int(len(via_null)), "min": via_floor,
+                               "p01": float(np.percentile(via_null, 1)), "median": float(np.median(via_null))},
             "nonconverged_cell": int((~cell.converged).sum()), "nonconverged_well": int((~well.converged).sum())}
     with open(args.out_json, "w") as fh:
         json.dump(info, fh, indent=1, default=str)
 
     fig, ax = plt.subplots(1, 3, figsize=(17, 5))
-    ax[0].scatter(summ.cell_level_holm + 1, summ.well_level_bh + 1, s=12, alpha=0.7)
-    lim = max(summ.cell_level_holm.max(), summ.well_level_bh.max()) + 2
+    ax[0].scatter(summ.cell_level_holm + 1, summ.well_level_holm + 1, s=12, alpha=0.7)
+    lim = max(summ.cell_level_holm.max(), summ.well_level_holm.max()) + 2
     ax[0].plot([1, lim], [1, lim], c="grey", ls="--")
-    ax[0].set(xscale="log", yscale="log", xlabel="dose-dependent genes, cell level (Holm)",
-              ylabel="dose-dependent genes, well level (BH)", title=f"{cl}: cells vs wells as samples")
-    dcols = sorted([c for c in summ.columns if c.startswith("tx_distance_")], key=lambda c: int(c.split("_")[2][:-2]))
-    for r in summ.head(12).itertuples():
-        ax[1].plot([int(c.split("_")[2][:-2]) for c in dcols], [getattr(r, c) for c in dcols], marker="o", label=r.compound[:22])
-    ax[1].axhline(thr / np.median(null), c="red", ls="--", label="vehicle-well null max")
-    ax[1].set(xscale="log", yscale="log", xlabel="dose (nM)", ylabel="distance from vehicle / null median",
-              title="Transcriptional response by dose (12 strongest)")
+    ax[0].set(xscale="log", yscale="log", xlabel="dose-dependent genes + 1, cells as samples (Holm)",
+              ylabel="dose-dependent genes + 1, wells as samples (Holm)", title=f"{cl}: cells vs wells, same correction")
+    dcols = sorted([c for c in summ.columns if re.fullmatch(r"shift_\d+nM", c)], key=lambda c: int(c.split("_")[1][:-2]))
+    vcols = sorted([c for c in summ.columns if re.fullmatch(r"viability_\d+nM", c)],
+                   key=lambda c: int(c.split("_")[1][:-2]))
+    show = summ.sort_values("well_level_bh", ascending=False).head(10)
+    for r in show.itertuples():
+        ax[1].plot([int(c.split("_")[1][:-2]) for c in vcols], [getattr(r, c) for c in vcols], marker="o", label=r.compound[:22])
+    ax[1].axhline(via_floor, c="red", ls="--", label="lowest vehicle-well pair")
+    ax[1].axhline(args.viability_level, c="grey", ls=":", label=f"viability {args.viability_level:g}")
+    ax[1].set(xscale="log", ylim=(0, 1.6), xlabel="dose (nM)", ylabel="cells per well / vehicle",
+              title="Viability by dose (10 strongest transcriptional responders)")
     ax[1].legend(fontsize=6)
     order = [10, 100, 1000, 10000]
     m = pd.crosstab(both.lowest_tx_dose_nM, both.lowest_cytotoxic_dose_nM).reindex(index=order, columns=order, fill_value=0)
@@ -284,8 +303,8 @@ def main():
         for j in range(4):
             ax[2].text(j, i, int(m.iloc[i, j]), ha="center", va="center")
     ax[2].set_xticks(range(4), order); ax[2].set_yticks(range(4), order)
-    ax[2].set(xlabel=f"lowest dose with viability < {args.viability_level:g} (nM)",
-              ylabel="lowest dose with transcriptional response (nM)",
+    ax[2].set(xlabel="lowest cytotoxic dose (nM)",
+              ylabel="lowest dose with transcriptional shift (nM)",
               title="Transcription vs cytotoxicity (above diagonal: transcription first)")
     fig.tight_layout(); fig.savefig(args.out_plot, dpi=120); plt.close(fig)
 
@@ -307,14 +326,18 @@ def main():
           f"Compounds with at least one dose-dependent gene: {info['compounds_with_response']['cell_holm']} (cell level), "
           f"{info['compounds_with_response']['well_bh']} (well level).", "",
           "## Transcription versus cytotoxicity", "",
-          f"Lowest dose whose two-well profile lies farther from vehicle than any vehicle well pair "
-          f"({info['tx_null']['vehicle_well_pairs']} pairs), compared with the lowest dose where viability falls below "
-          f"{args.viability_level:g}.", "",
-          f"- {info['compounds_with_response']['transcriptional_distance']} of {info['compounds']} compounds change transcription at some dose.",
+          "Both are judged against vehicle wells, one well from each replicate, as a compound-dose has:", "",
+          f"- **Transcriptional shift**: the lowest dose (>= {args.min_cells_tx} cells) whose centroid in the embedding's residual "
+          "PC space lies farther from vehicle than every vehicle-well pair (from the embedding step).",
+          f"- **Cytotoxic**: the lowest dose whose mean cells per well, relative to vehicle, is below every vehicle-well pair "
+          f"(lowest pair {via_floor:.2f}, from {info['viability_null']['vehicle_well_pairs']} pairs) and below {args.viability_level:g}.", "",
+          f"- {info['compounds_with_response']['transcriptional_shift']} of {info['compounds']} compounds shift transcription at some dose; "
+          f"{info['compounds_with_response']['cytotoxic']} are cytotoxic at some dose.",
           f"- Both observed: transcription first in **{pr['transcription_first']}**, same dose in {pr['same_dose']}, "
           f"cytotoxicity first in {pr['cytotoxicity_first']}.",
           f"- Transcription without cytotoxicity in the tested range: {pr['transcription_only']}; cytotoxicity without a "
-          f"transcriptional change: {pr['cytotoxicity_only']}.", "",
+          f"transcriptional change: {pr['cytotoxicity_only']}; cytotoxic with too few surviving cells "
+          f"(< {args.min_cells_tx}) to score transcription from that dose on: {pr['cytotoxic_too_few_cells_to_score_transcription']}.", "",
           "## Top 25 compounds by well-level dose-dependent genes", "",
           "| compound | target | genes tested | cell Holm | well BH | lowest transcriptional dose | lowest cytotoxic dose | viability at top dose |",
           "|---|---|---|---|---|---|---|---|"]

@@ -9,6 +9,8 @@ rule dose_response:
         plate=[f"{RES}/01_subset/plate_map.parquet"] if PLATE_SOURCE else [],
         doses=rules.viability.output.doses,
         fits=rules.viability.output.fits,
+        wells=rules.viability.output.wells,
+        shift=rules.umap_check.output.shift,
     output:
         cell=f"{RES}/06_dose_response/{{cell_line}}/cell_level_tests.parquet",
         well=f"{RES}/06_dose_response/{{cell_line}}/well_level_tests.parquet",
@@ -31,7 +33,8 @@ rule dose_response:
     shell:
         "OMP_NUM_THREADS={threads} OPENBLAS_NUM_THREADS={threads} MKL_NUM_THREADS={threads} "
         "python {input.code} --h5ad {input.h5ad} {params.plate_args} "
-        "--viability-doses {input.doses} --viability-fits {input.fits} "
+        "--viability-doses {input.doses} --viability-fits {input.fits} --well-counts {input.wells} "
+        "--embedding-shift {input.shift} --min-cells-tx {params.dr[min_cells_tx]} "
         "--min-frac {params.dr[min_frac]} --pseudodose {params.dr[pseudodose]} --alpha {params.dr[alpha]} "
         "--viability-level {params.dr[viability_level]} "
         "--out-cell {output.cell} --out-well {output.well} --out-summary {output.summary} "

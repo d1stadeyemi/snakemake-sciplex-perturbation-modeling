@@ -4,6 +4,7 @@ results/
 results_test/
 logs/
 logs_test/
+figures_test/
 *.h5ad
 *.h5ad.part
 *.h5

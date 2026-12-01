@@ -6,6 +6,7 @@ paths:
   data: data          # large downloads; point to scratch if home quota is small
   results: results
   logs: logs
+  figures: figures          # key figures copied here for the README (tracked by git)
 
 # Public datasets. URLs are the ones hard-coded in pertpy 1.5.2
 # (pertpy/data/_datasets.py), so these are the same files that

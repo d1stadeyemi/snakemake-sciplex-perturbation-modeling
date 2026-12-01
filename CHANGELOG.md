@@ -95,3 +95,8 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - Compounds that leave too few cells (< 20) to score transcription from their cytotoxic dose on are counted separately, not as "no transcriptional change".
 - The cells-versus-wells plot now uses Holm on both axes; it previously set cell-level Holm against well-level BH.
 
+## Write-up
+
+- README rewritten around results: key findings (reproduced claims and three results beyond the paper), figures, methods and limitations.
+- New `collect_figures` rule copies the key figures into `figures/` (`paths.figures`), which is tracked by git so the README can show them. The test configuration writes to `figures_test/`, which is ignored.
+

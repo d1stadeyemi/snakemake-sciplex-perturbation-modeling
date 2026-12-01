@@ -6,6 +6,7 @@ paths:
   data: data
   results: results_test
   logs: logs_test
+  figures: figures_test
 
 datasets:
   srivatsan_2020_sciplex2:

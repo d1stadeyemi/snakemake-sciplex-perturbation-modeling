@@ -39,3 +39,27 @@ rule dose_response:
         "--viability-level {params.dr[viability_level]} "
         "--out-cell {output.cell} --out-well {output.well} --out-summary {output.summary} "
         "--out-plot {output.plot} --out-report {output.report} --out-json {output.info} > {log} 2>&1"
+
+
+rule collect_figures:
+    """Copy the key figures into the figures folder (tracked by git) so the README can show them."""
+    input:
+        replicate=f"{RES}/03_pseudobulk/{{cell_line}}/replicate_concordance.png",
+        markers=f"{RES}/05_embedding/{{cell_line}}/marker_check.png",
+        umap=f"{RES}/05_embedding/{{cell_line}}/umap_check.png",
+        viability=f"{RES}/04_viability/{{cell_line}}/viability.png",
+        dose=f"{RES}/06_dose_response/{{cell_line}}/dose_response.png",
+    output:
+        replicate=f"{FIGS}/{{cell_line}}_replicate_concordance.png",
+        markers=f"{FIGS}/{{cell_line}}_marker_check.png",
+        umap=f"{FIGS}/{{cell_line}}_embedding.png",
+        viability=f"{FIGS}/{{cell_line}}_viability.png",
+        dose=f"{FIGS}/{{cell_line}}_dose_response.png",
+    log:
+        f"{LOGS}/collect_figures/{{cell_line}}.log",
+    localrule: True
+    conda:
+        "../envs/download.yaml"
+    shell:
+        "cp {input.replicate} {output.replicate} && cp {input.markers} {output.markers} && "
+        "cp {input.umap} {output.umap} && cp {input.viability} {output.viability} && cp {input.dose} {output.dose} > {log} 2>&1"

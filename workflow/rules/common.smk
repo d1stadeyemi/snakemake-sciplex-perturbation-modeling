@@ -5,6 +5,7 @@ import os
 DATA = config["paths"]["data"]
 RES = config["paths"]["results"]
 LOGS = config["paths"]["logs"]
+FIGS = config["paths"].get("figures", "figures")
 DATASETS = list(config["datasets"])
 
 
@@ -28,6 +29,7 @@ def all_targets():
                      "05_embedding/{cell_line}/marker_report.md",
                      "06_dose_response/{cell_line}/dose_response_report.md"]:
             targets += expand(f"{RES}/{step}", cell_line=ana["cell_lines"])
+        targets += expand(f"{FIGS}/{{cell_line}}_dose_response.png", cell_line=ana["cell_lines"])
         if ana.get("plate_source"):
             targets.append(f"{RES}/01_subset/plate_join_report.md")
     return targets

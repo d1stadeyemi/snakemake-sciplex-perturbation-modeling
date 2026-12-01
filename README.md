@@ -23,12 +23,21 @@ Caveats are listed under [Limitations](#-limitations).
 
 ## 📊 Figures
 
-| | |
-|---|---|
-| ![Embedding](figures/A549_embedding.png) | **Embedding built with the authors' settings.** Compound classes, HDAC inhibitors by dose, the triamcinolone, trametinib and HSP90 inhibitor neighbourhoods, proliferation index, clusters, and the most shifted compound-doses. |
-| ![Markers](figures/A549_marker_check.png) | **Known marker responses** by dose, as log2 fold change against vehicle. |
-| ![Viability](figures/A549_viability.png) | **Viability** at the top dose and dose-response curves for the most toxic compounds, with the plate correction chosen by replicate concordance. |
-| ![Dose response](figures/A549_dose_response.png) | **Left:** dose-dependent genes per compound with cells or wells as samples, same correction. **Middle:** viability by dose for the strongest transcriptional responders, with the vehicle-well floor. **Right:** lowest dose with a transcriptional shift against lowest cytotoxic dose. |
+**Embedding built with the authors' settings.** Compound classes, HDAC inhibitors by dose, the triamcinolone, trametinib and HSP90 inhibitor neighbourhoods, proliferation index, clusters, and the most shifted compound-doses.
+
+![Embedding](figures/A549_embedding.png)
+
+**Known marker responses** by dose, as log2 fold change against vehicle.
+
+![Markers](figures/A549_marker_check.png)
+
+**Viability** at the top dose and dose-response curves for the most toxic compounds, with the plate correction chosen by replicate concordance.
+
+![Viability](figures/A549_viability.png)
+
+**Dose-dependent transcription.** Left: dose-dependent genes per compound with cells or wells as samples, same correction. Middle: viability by dose for the strongest transcriptional responders, with the vehicle-well floor. Right: lowest dose with a transcriptional shift against lowest cytotoxic dose.
+
+![Dose response](figures/A549_dose_response.png)
 
 ## 🧬 Pipeline
 

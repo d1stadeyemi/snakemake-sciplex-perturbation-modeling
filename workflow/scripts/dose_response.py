@@ -322,7 +322,7 @@ def main():
           f"| well-level quasi-Poisson + replicate | wells | BH, all tests | {gd['well_bh']} | {info['compound_gene_pairs']['well_bh']} |",
           "",
           f"The paper reports 6,238 genes dose-dependent in at least one of three cell lines (A549, K562, MCF7); "
-          f"this is A549 alone. {gd['cell_holm_and_well_bh']} genes are significant at cell level (Holm) and at well level (BH).", "",
+          f"this is {cl} alone (see the cross-line report for the union). {gd['cell_holm_and_well_bh']} genes are significant at cell level (Holm) and at well level (BH).", "",
           f"Compounds with at least one dose-dependent gene: {info['compounds_with_response']['cell_holm']} (cell level), "
           f"{info['compounds_with_response']['well_bh']} (well level).", "",
           "## Transcription versus cytotoxicity", "",

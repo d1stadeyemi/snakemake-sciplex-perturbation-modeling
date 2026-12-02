@@ -196,7 +196,10 @@ def main():
     raw_top = wells[~wells.is_vehicle & (wells.dose_nM == wells.dose_nM.max())].pivot_table(
         index="compound", columns="replicate", values="cells", aggfunc="sum", observed=True)
     raw_veh = wells[wells.is_vehicle].groupby("replicate", observed=True).cells.mean()
-    comp_tab = calls.round(3).add_prefix("viability_top_").join(raw_top.add_prefix("raw_cells_top_"))
+    comp_tab = (calls.round(3).add_prefix("viability_top_")
+                .join(any_dose.round(3).add_prefix("viability_min_"))
+                .join(raw_top.add_prefix("raw_cells_top_")))
+    comp_tab["toxic_all_corrections"] = comp_tab.index.isin(high_conf)
     comp_tab.to_csv(args.out_compare, sep="\t")
 
     veh = wells[wells.is_vehicle]

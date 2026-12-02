@@ -6,6 +6,7 @@ DATA = config["paths"]["data"]
 RES = config["paths"]["results"]
 LOGS = config["paths"]["logs"]
 FIGS = config["paths"].get("figures", "figures")
+CELL_LINES = list((config.get("analysis") or {}).get("cell_lines", []))
 DATASETS = list(config["datasets"])
 
 
@@ -30,6 +31,8 @@ def all_targets():
                      "06_dose_response/{cell_line}/dose_response_report.md"]:
             targets += expand(f"{RES}/{step}", cell_line=ana["cell_lines"])
         targets += expand(f"{FIGS}/{{cell_line}}_dose_response.png", cell_line=ana["cell_lines"])
+        if len(ana["cell_lines"]) > 1:
+            targets.append(f"{RES}/07_cross_line/cross_line_report.md")
         if ana.get("plate_source"):
             targets.append(f"{RES}/01_subset/plate_join_report.md")
     return targets

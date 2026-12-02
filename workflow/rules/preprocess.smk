@@ -30,8 +30,9 @@ rule subset_cell_line:
         f"{LOGS}/subset_cell_line/{{cell_line}}.log",
     conda:
         "../envs/sc_core.yaml"
+    retries: 1
     resources:
-        mem_mb=48000,
+        mem_mb=lambda wc, attempt: 48000 * attempt,
         runtime=90,
     shell:
         "python {input.code} --h5ad {input.h5ad} --cell-line {wildcards.cell_line} "

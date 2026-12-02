@@ -26,8 +26,9 @@ rule dose_response:
     conda:
         "../envs/sc_analysis.yaml"
     threads: 4
+    retries: 1
     resources:
-        mem_mb=96000,
+        mem_mb=lambda wc, attempt: 96000 * attempt,
         runtime=360,
         cpus_per_task=4,
     shell:
@@ -63,3 +64,35 @@ rule collect_figures:
     shell:
         "cp {input.replicate} {output.replicate} && cp {input.markers} {output.markers} && "
         "cp {input.umap} {output.umap} && cp {input.viability} {output.viability} && cp {input.dose} {output.dose} > {log} 2>&1"
+
+
+rule cross_line:
+    """Toxicity and dose-dependent genes combined across cell lines, as the paper reports them."""
+    input:
+        code=f"{workflow.basedir}/scripts/cross_line.py",
+        comparisons=expand(f"{RES}/04_viability/{{cl}}/correction_comparison.tsv", cl=CELL_LINES),
+        summaries=expand(f"{RES}/04_viability/{{cl}}/viability_summary.json", cl=CELL_LINES),
+        cell=expand(f"{RES}/06_dose_response/{{cl}}/cell_level_tests.parquet", cl=CELL_LINES),
+        well=expand(f"{RES}/06_dose_response/{{cl}}/well_level_tests.parquet", cl=CELL_LINES),
+    output:
+        table=f"{RES}/07_cross_line/toxicity_by_line.tsv",
+        plot=f"{RES}/07_cross_line/cross_line.png",
+        report=f"{RES}/07_cross_line/cross_line_report.md",
+        info=f"{RES}/07_cross_line/cross_line_summary.json",
+        figure=f"{FIGS}/cross_line.png",
+    params:
+        lines=" ".join(CELL_LINES),
+        thr=config.get("viability", {}).get("toxic_threshold", 0.5),
+        alpha=config.get("dose_response", {}).get("alpha", 0.05),
+    log:
+        f"{LOGS}/cross_line.log",
+    conda:
+        "../envs/sc_analysis.yaml"
+    resources:
+        mem_mb=32000,
+        runtime=30,
+    shell:
+        "python {input.code} --cell-lines {params.lines} --comparisons {input.comparisons} "
+        "--viability-summaries {input.summaries} --cell-tests {input.cell} --well-tests {input.well} "
+        "--threshold {params.thr} --alpha {params.alpha} --out-table {output.table} --out-plot {output.plot} "
+        "--out-report {output.report} --out-json {output.info} > {log} 2>&1 && cp {output.plot} {output.figure}"

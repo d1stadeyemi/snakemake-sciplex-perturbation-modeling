@@ -100,3 +100,13 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - README rewritten around results: key findings (reproduced claims and three results beyond the paper), figures, methods and limitations.
 - New `collect_figures` rule copies the key figures into `figures/` (`paths.figures`), which is tracked by git so the README can show them. The test configuration writes to `figures_test/`, which is ignored.
 
+## Stage 3c: all three cell lines
+
+- `analysis.cell_lines` is now A549, K562 and MCF7.
+- New `cross_line` rule (`cross_line.py`, results in `results/07_cross_line/`, figure `figures/cross_line.png`):
+  - toxic compounds by the authors' definition (fitted viability < 0.5 at any dose, union over lines), under each plate correction; the paper reports 52 of 188
+  - compounds toxic in one line only (paper example: bosutinib in K562)
+  - dose-dependent genes in at least one line; the paper reports 6,238
+- `viability.py`: `correction_comparison.tsv` adds each compound's lowest viability at any dose per correction, and the high-confidence flag.
+- `subset_cell_line`, `umap_check` and `dose_response` retry once with double the memory if a job fails, since the K562 and MCF7 subsets can be larger than A549.
+

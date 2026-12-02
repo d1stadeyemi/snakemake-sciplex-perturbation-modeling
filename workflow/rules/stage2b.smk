@@ -86,8 +86,9 @@ rule umap_check:
     conda:
         "../envs/sc_analysis.yaml"
     threads: 4
+    retries: 1
     resources:
-        mem_mb=64000,
+        mem_mb=lambda wc, attempt: 64000 * attempt,
         runtime=120,
         cpus_per_task=4,
     shell:

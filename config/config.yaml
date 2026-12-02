@@ -42,7 +42,7 @@ analysis:
     time: time
   plate_time: 24
   plate_min_match_rate: 0.9               # below this, viability is normalised per replicate
-  cell_lines: [A549]                      # add K562, MCF7 for the stretch scope
+  cell_lines: [A549, K562, MCF7]
   columns:                                # obs column names in source_dataset
     cell_line: cell_type
     compound: product_name

@@ -26,6 +26,7 @@ include: "rules/preprocess.smk"
 include: "rules/stage2b.smk"
 include: "rules/dose_response.smk"
 include: "rules/stress.smk"
+include: "rules/predict.smk"
 
 
 rule all:

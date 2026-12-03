@@ -126,3 +126,11 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - Adds a shift + programmes model and permutation tests for the shift and programme models; the figure shows both analyses.
 - README: stage 4 findings (all compounds), figures and limitations.
 
+## Stage 5: predicting a held-out compound's response from its structure
+
+- New `fetch_smiles` rule (`fetch_smiles.py`): resolves each compound name to a SMILES structure through PubChem, trying the full name, the name without salt words, the part before the brackets and each alias inside them, then keeping the largest fragment to drop counter-ions. Results are cached (`results/10_prediction/smiles_cache.tsv`), so a rerun queries only what is missing, and `config/curated_smiles.tsv` overrides any name PubChem cannot resolve.
+- New `predict_response` rule (`predict_response.py`, results in `results/10_prediction/`, figure `figures/prediction.png`): predicts toxicity (viability below 0.5 at any dose) and the transcriptional shift of held-out compounds from Morgan fingerprints and physicochemical descriptors, with the cell line always included so that a cell-line-only model is the baseline. Feature sets (target class, fingerprint, descriptors, combinations) and models (logistic or ridge, random forest) are compared on the same folds, holding out by compound and separately by Bemis-Murcko scaffold.
+- New `cheminformatics.yaml` environment (RDKit, scikit-learn).
+- Checked on 60 real molecules from three scaffold families with family-driven toxicity: structure-based features recover it (AUROC 0.81 against a 0.49 cell-line baseline), and descriptors degrade under scaffold holdout (0.71) as expected, while fingerprints hold up.
+- README rewritten as a narrative: the question the screen can answer, what reproduces, the three results that go beyond the paper, and prediction from structure.
+

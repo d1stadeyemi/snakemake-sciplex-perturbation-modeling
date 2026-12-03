@@ -35,6 +35,7 @@ def all_targets():
             targets.append(f"{RES}/07_cross_line/cross_line_report.md")
         targets += expand(f"{RES}/08_stress/{{cell_line}}/stress_report.md", cell_line=ana["cell_lines"])
         targets.append(f"{RES}/09_early_warning/early_warning_report.md")
+        targets.append(f"{RES}/10_prediction/prediction_report.md")
         if ana.get("plate_source"):
             targets.append(f"{RES}/01_subset/plate_join_report.md")
     return targets

@@ -1,0 +1,3 @@
+# Structures for compounds PubChem cannot resolve by name.
+# One per line: compound<TAB>smiles (the name exactly as it appears in the data).
+compound	smiles

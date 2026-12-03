@@ -103,3 +103,36 @@ dose_response:                # stage 3 (test_drug_dependence in the authors' No
   alpha: 0.05
   viability_level: 0.75       # cytotoxic: below this and below every vehicle-well pair
   min_cells_tx: 20            # compound-doses with fewer cells are not scored for a transcriptional shift
+
+# Stage 4: curated stress programmes (compact literature gene sets; direction = expected change under stress)
+stress_programs:
+  p53:
+    direction: up
+    genes: [CDKN1A, MDM2, GDF15, BBC3, BAX, FAS, TP53I3, SESN1, SESN2, RRM2B, ZMAT3, TNFRSF10B, PLK3, FDXR, AEN, TRIAP1, DDB2, XPC, POLH, GADD45A]
+  unfolded_protein_response:
+    direction: up
+    genes: [HSPA5, DDIT3, XBP1, HERPUD1, DNAJB9, SEL1L, EDEM1, HYOU1, PDIA4, PDIA6, CALR, SDF2L1, MANF, CRELD2, DNAJB11, SYVN1]
+  integrated_stress_response:
+    direction: up
+    genes: [ATF4, ATF3, ASNS, CHAC1, TRIB3, PSAT1, PHGDH, SLC7A11, SLC3A2, CEBPB, PPP1R15A, VEGFA, SESN2, CARS1, WARS1]
+  oxidative_stress_nrf2:
+    direction: up
+    genes: [HMOX1, NQO1, TXNRD1, GCLM, GCLC, SRXN1, OSGIN1, G6PD, AKR1C1, AKR1C2, AKR1B10, FTL, FTH1, ME1, SQSTM1, PIR]
+  heat_shock:
+    direction: up
+    genes: [HSPA1A, HSPA1B, DNAJB1, HSPH1, HSPA6, HSPB1, HSP90AA1, BAG3, DNAJA1, HSPD1, HSPE1, CRYAB, HSPA8, CHORDC1]
+  dna_repair_replication:       # many members are also E2F (cell-cycle) targets, so this partly tracks proliferation
+    direction: up
+    genes: [RAD51, BRCA1, BRCA2, FANCD2, FANCI, RAD51AP1, BLM, EXO1, XRCC2, POLQ, RRM2, CHEK1, TYMS, PCNA]
+  apoptosis:
+    direction: up
+    genes: [BBC3, PMAIP1, BCL2L11, BAX, BAK1, FAS, TNFRSF10B, BID, CASP8, APAF1, BCL2L1, MCL1]
+  proliferation:
+    direction: down
+    genes: [MKI67, TOP2A, CCNB1, CDK1, CENPF, AURKA, PLK1, BUB1, CDC20, UBE2C, BIRC5, KIF20A, CCNA2, NUSAP1, TPX2]
+
+early_warning:
+  nontoxic_min_viability: 0.75  # negatives: never cytotoxic and viability at least this at every dose
+  n_repeats: 20                 # repeated grouped cross-validation
+  n_permutations: 200
+  seed: 0

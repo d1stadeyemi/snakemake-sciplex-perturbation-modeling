@@ -110,3 +110,13 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - `viability.py`: `correction_comparison.tsv` adds each compound's lowest viability at any dose per correction, and the high-confidence flag.
 - `subset_cell_line`, `umap_check` and `dose_response` retry once with double the memory if a job fails, since the K562 and MCF7 subsets can be larger than A549.
 
+## Stage 4: stress programmes and early warning
+
+- New `stress_programs` rule (`stress_programs.py`, results in `results/08_stress/{cell_line}/`): eight curated programmes (config `stress_programs`) scored per compound-dose from well pseudobulk as mean z against vehicle wells. A programme counts as activated beyond every vehicle-well pair, and each programme's correlation with viability is reported.
+- New `early_warning` rule (`early_warning.py`, results in `results/09_early_warning/`, figure `figures/early_warning.png`):
+  - Positives: compounds first cytotoxic at the top dose. Negatives: never cytotoxic, viability >= 0.75 throughout.
+  - Features are taken one dose below the top.
+  - Compares six logistic models (cell line only; viability; shift; programmes; programmes + viability; all) by AUROC under repeated cross-validation grouped by compound, with label permutations within each line, plus each signal on its own in its expected direction.
+  - Checked on synthetic data with one informative programme: it is recovered (AUROC 0.85), and the uninformative signals stay at 0.5.
+- README: stage 4 in the pipeline table, methods and limitations.
+

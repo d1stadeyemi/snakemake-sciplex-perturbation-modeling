@@ -2,7 +2,7 @@
 
 Dose-dependent single-cell transcriptional responses to 188 compounds, reanalysed from the public sci-Plex3 screen (Srivatsan et al., *Science* 2020) with an end-to-end Snakemake pipeline. Every published claim used here is checked against the authors' own code, and where a method choice changes the answer, the choice is made by a test stated in advance rather than copied.
 
-> **Status:** stages 1 to 3 complete for A549 (143,015 cells, 188 compounds, 4 doses from 10 nM to 10 µM, 1,536 wells). Stress-programme scoring, a model that predicts responses to held-out compounds, and the K562 and MCF7 lines are next. See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** stages 1 to 3 complete for A549, K562 and MCF7 (188 compounds, 4 doses from 10 nM to 10 µM). The detailed A549 analysis is described below; cross-line results are summarised under key findings. Stage 4 (stress programmes and early warning of toxicity) is built and its results are being added; a model that predicts responses to held-out compounds from chemical structure is next. See [CHANGELOG.md](CHANGELOG.md).
 
 ## 🔑 Key findings
 
@@ -13,15 +13,26 @@ Dose-dependent single-cell transcriptional responses to 188 compounds, reanalyse
 - Trametinib responds like the HSP90 inhibitors, as the paper reports (two HSP90 inhibitors rank 4th and 5th most similar of 276 responding compound-doses). The most similar response of all is another MEK inhibitor (SL-327), followed by inhibitors of growth factor receptors upstream of MEK (lapatinib, pelitinib, crizotinib), so the measure recovers the pathway.
 - Four marker programmes move as expected: glucocorticoid targets up with triamcinolone (FKBP5 +3.7 log2FC), ACLY and ACSS2 up with HDAC inhibitors, ERK targets down with trametinib (DUSP6 -3.6), heat shock genes up with HSP90 inhibitors.
 
+**The headline numbers reproduce across three cell lines.**
+- Toxic compounds as the authors define them (viability below 0.5 at any dose, in at least one line): **53 of 188** with the plate correction chosen by replicate concordance, against **52** in the paper.
+- Bosutinib is toxic in K562 only (minimum viability 0.18, against 0.97 in A549), as the paper reports. K562 has 29 compounds toxic in that line alone, led by BCR-ABL inhibitors (bosutinib, dasatinib, nilotinib), matching the oncogene that drives this leukaemia line, and by HDAC inhibitors.
+- Genes dose-dependent for at least one compound in at least one line: 7,714 with the authors' cell-level test (paper: 6,238), 973 in all three lines.
+
 **Three results go beyond the paper.**
 
-1. **The published viability correction inflates toxicity calls.** The authors remove plate effects estimated with a log-link (multiplicative) model by subtraction. Low-count wells on high-yield plates are pushed to zero. Compared with two corrections consistent with the model, theirs calls 55 compounds toxic in A549 against 15 to 17, floors 76 wells at zero against none, and leaves vehicle wells more variable (CV 0.34 against 0.25). Raw cell counts, with no correction model at all, agree with the lower figures. Fifteen compounds are toxic under every correction; these form the high-confidence set.
-2. **Treating cells as independent overstates weak responses.** Cells in one well share its handling. With wells as the unit of replication, the number of compound-doses whose transcriptome shifts beyond vehicle falls from 616 to 280 of 752. In the gene-level dose test, strong responders keep most of their genes, while many compounds with 10 to 50 significant genes at cell level have none at well level.
-3. **Transcription responds at lower doses than cell death.** Judged against vehicle-well noise, 136 of 188 compounds shift transcription at some dose and 30 reduce cell numbers. Where both occur, transcription comes first for 13 compounds, at the same dose for 12, and later for 3. For AR-42 and CUDC-907 the transcriptome moves at 10 nM and cells die only at 10 µM. Profiling flags activity well below cytotoxic doses, the case for transcriptomics in early safety screening.
+1. **Toxicity calls depend strongly on the plate correction, and a pre-specified test picks the one that reproduces the paper.** The authors' code removes plate effects estimated with a log-link (multiplicative) model by subtraction. Applied as written, that formula calls 69 compounds toxic across the three lines and shifts calls between lines (A549 52 against 17, MCF7 12 against 17). Choosing the correction under which replicates agree best, a rule fixed before looking at the counts, selects a ratio correction that gives 53, matching the published 52. In A549 it also leaves vehicle wells less variable (CV 0.25 against 0.34) and pushes no wells to zero (against 76); raw cell counts agree with it.
+2. **Treating cells as independent overstates weak responses.** Cells in one well share its handling. With wells as the unit of replication, the number of A549 compound-doses whose transcriptome shifts beyond vehicle falls from 616 to 280 of 752, and across lines the dose-dependent gene union falls from 7,714 to 5,439. Strong responders keep most of their genes; many weak ones lose all of theirs.
+3. **Transcription responds at lower doses than cell death.** In A549, judged against vehicle-well noise, 136 of 188 compounds shift transcription at some dose and 30 reduce cell numbers. Where both occur, transcription comes first for 13 compounds, at the same dose for 12, and later for 3. For AR-42 and CUDC-907 the transcriptome moves at 10 nM and cells die only at 10 µM. Profiling flags activity well below cytotoxic doses, the case for transcriptomics in early safety screening.
 
 Caveats are listed under [Limitations](#-limitations).
 
 ## 📊 Figures
+
+**Across cell lines.** Left: toxic compounds under each plate correction, per line and as the union the paper reports. Right: dose-dependent genes per line and in at least one line, with cells or wells as samples.
+
+![Cross-line summary](figures/cross_line.png)
+
+The A549 figures follow; the same figures for K562 and MCF7 are in [`figures/`](figures/).
 
 **Embedding built with the authors' settings.** Compound classes, HDAC inhibitors by dose, the triamcinolone, trametinib and HSP90 inhibitor neighbourhoods, proliferation index, clusters, and the most shifted compound-doses.
 
@@ -49,6 +60,8 @@ Caveats are listed under [Limitations](#-limitations).
 | 2c. Checks against the paper | Embedding with the authors' settings, neighbourhood enrichment, known marker genes from pseudobulk | `results/05_embedding/` |
 | 2d. Methods chosen on evidence | Three plate corrections compared, the one with the best replicate concordance used; each compound-dose's shift from vehicle measured without clustering, against vehicle wells | `results/04_viability/`, `results/05_embedding/` |
 | 3. Dose-dependent genes and potency | Quasi-Poisson dose test per gene with cells as samples (the authors' test) and with wells as samples; lowest dose with a transcriptional shift against lowest cytotoxic dose | `results/06_dose_response/` |
+| 3c. Across cell lines | Runs every stage for A549, K562 and MCF7 and combines toxicity and dose-dependent genes as the paper reports them (union over lines), under each plate correction | `results/07_cross_line/` |
+| 4. Stress programmes and early warning | Scores eight curated stress programmes per compound-dose against vehicle wells and relates them to viability; tests whether transcription one dose below the top predicts toxicity that appears only at the top dose, with cross-validation grouped by compound | `results/08_stress/`, `results/09_early_warning/` |
 
 Every stage writes a markdown report next to its tables, stating its numbers and the published figure it is compared with.
 
@@ -93,13 +106,19 @@ Any extra arguments go straight to Snakemake, for example `--dry-run` to see the
 
 **Potency.** The lowest transcriptional dose is the lowest dose whose shift lies beyond every vehicle-well pair. The lowest cytotoxic dose is the lowest dose whose cells per well, relative to vehicle, fall below every vehicle-well pair and below 0.75.
 
+**Stress programmes.** Eight compact gene sets from the literature: p53 targets, unfolded protein response, integrated stress response, NRF2 oxidative stress, heat shock, DNA repair and replication (many members are also cell-cycle genes, so it partly tracks proliferation), apoptosis and proliferation. Each gene is standardised against vehicle wells and a programme's score is the mean over its expressed genes. A programme is activated at a dose when its score lies beyond every vehicle-well pair in the expected direction.
+
+**Early warning.** For each line, compounds first cytotoxic at the top dose are compared with compounds that are never cytotoxic and keep viability of at least 0.75. Features come from one dose below the top, where the toxic compounds are not yet cytotoxic: programme scores, transcriptional shift and viability. Logistic regression models are compared by AUROC under cross-validation grouped by compound (a compound's three lines always share a fold), with label permutations within each line as the null.
+
 ## ⚠️ Limitations
 
 - 10 nM is the lowest dose tested, so many compounds respond at the floor; fold differences between transcriptional and cytotoxic doses are lower bounds.
 - Part of the gap between transcription and cytotoxicity reflects measurement power: about 100 cells per well is a noisy readout of viability, while hundreds of cells across thousands of genes is a sensitive readout of transcription.
 - Single-dose calls can still be noise. Mocetinostat is called cytotoxic at 10 nM but keeps 0.88 viability at the top dose.
 - The well-level test has about 40 samples per compound and less power than the cell-level test, so a gene missing at well level is not proof of a false positive.
-- The paper's 52 of 188 toxic compounds is, per the authors' code, a union over three cell lines (viability below 0.5 at any dose in A549, K562 or MCF7). A549 alone is not directly comparable; K562 and MCF7 are next.
+- The authors' published viability may have come from a different version of their code than the one read here: their reported 52 matches a ratio correction, not the subtraction formula in `bin/dose_response.R` applied as written. The comparison shows the sensitivity of the calls, not an error in the published figure.
+- The paper's 6,238 dose-dependent genes may have been corrected over all three lines together; here Holm is applied per line, which is less strict and may explain part of the higher union.
+- The stress gene sets are compact, curated lists rather than full Hallmark or Reactome collections; extending to those is straightforward.
 - Cell counts from hashing measure recovered cells, which reflects viability but also capture and hash quality.
 
 ## 🗂️ Repository layout

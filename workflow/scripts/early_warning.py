@@ -69,6 +69,8 @@ def main():
     ap.add_argument("--scores", nargs="+", required=True, help="programme_scores.tsv per cell line")
     ap.add_argument("--summaries", nargs="+", required=True, help="compound_summary.tsv per cell line, same order")
     ap.add_argument("--nontoxic-min", type=float, default=0.75)
+    ap.add_argument("--hard-min-viability", type=float, default=0.9,
+                    help="second analysis: only rows whose viability at the feature dose is at least this")
     ap.add_argument("--n-repeats", type=int, default=20)
     ap.add_argument("--n-perm", type=int, default=200)
     ap.add_argument("--seed", type=int, default=0)
@@ -100,72 +102,33 @@ def main():
     progs = [c[:-8] for c in d.columns if c.endswith("__active")]
     progs = [p for p in progs if d[p].notna().any()]
     d.to_csv(args.out_table, sep="\t", index=False)
-    y = d.toxic.to_numpy()
-    groups = d.compound.to_numpy()
-    lines = d.cell_line.to_numpy()
-    L = pd.get_dummies(d.cell_line, drop_first=True, dtype=float)
-    info = {"design": design, "rows": int(len(d)), "positives": int(y.sum()), "negatives": int((1 - y).sum()),
-            "compounds": int(d.compound.nunique()), "programmes": progs}
-
-    def feats(cols):
-        return pd.concat([L, d[cols]], axis=1).to_numpy(float) if cols else L.to_numpy(float)
-
-    models = {"cell line only": [], "viability at feature dose": ["viability"], "transcriptional shift": ["shift"],
-              "stress programmes": progs, "programmes + viability": progs + ["viability"],
-              "all features": progs + ["viability", "shift"]}
-    res, perm = {}, {}
-    enough = y.sum() >= 5 and (1 - y).sum() >= 5
-    if enough:
-        for name, cols in models.items():
-            if L.shape[1] == 0 and not cols:
-                continue
-            a = cv_auc(feats(cols) if (cols or L.shape[1]) else np.zeros((len(y), 1)), y, groups, args.n_repeats, args.seed)
-            res[name] = {"auroc_mean": round(float(a.mean()), 3), "auroc_sd": round(float(a.std()), 3)}
-        rng = np.random.default_rng(args.seed)
-        for name in ["stress programmes", "programmes + viability"]:
-            obs = res[name]["auroc_mean"]
-            null = []
-            for _ in range(args.n_perm):
-                yp = permute_within(y, lines, rng)
-                a = cv_auc(feats(models[name]), yp, groups, 1, int(rng.integers(1e9)))
-                if len(a):
-                    null.append(a[0])
-            null = np.array(null)
-            perm[name] = {"null_mean": round(float(null.mean()), 3),
-                          "p": round((1 + int((null >= obs).sum())) / (len(null) + 1), 4)}
-        # univariate, expected direction, no fitting
-        uni = {}
-        rng = np.random.default_rng(args.seed + 1)
-        for p in progs + ["shift"]:
-            v = d[p].to_numpy(float)
-            sign = -1.0 if p == "proliferation" else 1.0
-            ok = ~np.isnan(v)
-            obs = roc_auc_score(y[ok], sign * v[ok])
-            null = np.array([roc_auc_score(yy, sign * v[ok]) for yy in
-                             (permute_within(y[ok], lines[ok], rng) for _ in range(2000))])
-            uni[p] = {"auroc": round(float(obs), 3), "p": (1 + int((null >= obs).sum())) / 2001}
-        vv = d.viability.to_numpy(float); ok = ~np.isnan(vv)
-        uni["viability (lower = toxic)"] = {"auroc": round(float(roc_auc_score(y[ok], -vv[ok])), 3), "p": None}
-        # standardised coefficients of the programme model on all data
-        m = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
-                          LogisticRegression(C=1.0, class_weight="balanced", max_iter=2000))
-        m.fit(feats(progs), y)
-        coefs = dict(zip(list(L.columns) + progs, m[-1].coef_[0].round(3)))
-        info.update(models=res, permutation=perm, univariate=uni, programme_coefficients=coefs)
+    info = {"design": design, "programmes": progs}
+    full = analyse(d, progs, args)
+    hard_d = d[d.viability >= args.hard_min_viability].reset_index(drop=True)
+    hard = analyse(hard_d, progs, args)
+    info["all_compounds"] = full["info"]
+    info["normal_count_at_feature_dose"] = {"min_viability": args.hard_min_viability, **hard["info"]}
     with open(args.out_json, "w") as fh:
         json.dump(info, fh, indent=1, default=str)
 
-    fig, ax = plt.subplots(1, 2, figsize=(15, 5))
-    if enough:
-        names = list(res)
-        ax[0].barh(names, [res[n]["auroc_mean"] for n in names], xerr=[res[n]["auroc_sd"] for n in names], color="#4c72b0")
-        ax[0].axvline(0.5, c="grey", ls="--")
-        ax[0].set(xlim=(0.3, 1), xlabel="cross-validated AUROC (grouped by compound)",
-                  title="Predicting toxicity at the top dose from one dose below")
-        u = pd.Series({k: v["auroc"] for k, v in uni.items()}).sort_values()
-        ax[1].barh(u.index, u.to_numpy(), color=["#c44e52" if k.startswith("viability") else "#55a868" for k in u.index])
-        ax[1].axvline(0.5, c="grey", ls="--")
-        ax[1].set(xlim=(0.3, 1), xlabel="AUROC, single feature in its expected direction", title="Which signals warn early")
+    fig, ax = plt.subplots(2, 2, figsize=(15, 10))
+    for row, (res, title) in enumerate([(full, "all compounds"),
+                                        (hard, f"cell count normal at feature dose (>= {args.hard_min_viability:g})")]):
+        r = res["info"]
+        if not r["fitted"]:
+            ax[row, 0].text(0.5, 0.5, "too few positives or negatives", ha="center"); ax[row, 0].axis("off")
+            ax[row, 1].axis("off"); continue
+        names = list(r["models"])
+        ax[row, 0].barh(names, [r["models"][n]["auroc_mean"] for n in names],
+                        xerr=[r["models"][n]["auroc_sd"] for n in names], color="#4c72b0")
+        ax[row, 0].axvline(0.5, c="grey", ls="--")
+        ax[row, 0].set(xlim=(0.2, 1), xlabel="cross-validated AUROC (grouped by compound)",
+                       title=f"Predicting top-dose toxicity: {title}\n({r['positives']} positive, {r['negatives']} negative)")
+        u = pd.Series({k: v["auroc"] for k, v in r["univariate"].items()}).sort_values()
+        ax[row, 1].barh(u.index, u.to_numpy(),
+                        color=["#c44e52" if k.startswith("viability") else "#55a868" for k in u.index])
+        ax[row, 1].axvline(0.5, c="grey", ls="--")
+        ax[row, 1].set(xlim=(0.2, 1), xlabel="AUROC, single feature in its expected direction", title=f"Single signals: {title}")
     fig.tight_layout(); fig.savefig(args.out_plot, dpi=120); plt.close(fig)
 
     R = ["# Early warning: transcription below the toxic dose", "",
@@ -174,25 +137,93 @@ def main():
          "| cell line | feature dose (nM) | top dose (nM) | positives | negatives | left out |", "|---|---|---|---|---|---|"]
     for cl, v in design.items():
         R.append(f"| {cl} | {v['feature_dose_nM']:g} | {v['top_dose_nM']:g} | {v['positives']} | {v['negatives']} | {v['left_out']} |")
-    R += ["", f"{info['rows']} compound x line rows from {info['compounds']} compounds "
-          f"({info['positives']} positive, {info['negatives']} negative).", ""]
-    if not enough:
-        R.append("Fewer than 5 positives or negatives: models not fitted.")
-    else:
-        R += ["## Cross-validated models", "",
-              f"Grouped by compound, {args.n_repeats} repeats; cell line included in every model.", "",
-              "| model | AUROC (mean ± sd) | permutation null mean | p |", "|---|---|---|---|"]
-        for n, v in res.items():
-            pv = perm.get(n, {})
-            R.append(f"| {n} | {v['auroc_mean']} ± {v['auroc_sd']} | {pv.get('null_mean', '')} | {pv.get('p', '')} |")
-        R += ["", "## Single signals (no fitting, expected direction)", "", "| signal | AUROC | permutation p |", "|---|---|---|"]
-        for k, v in sorted(uni.items(), key=lambda kv: -kv[1]["auroc"]):
-            R.append(f"| {k} | {v['auroc']} | {'' if v['p'] is None else round(v['p'], 4)} |")
-        R += ["", "Standardised coefficients, programme model fitted on all rows: "
-              + ", ".join(f"{k} {v}" for k, v in coefs.items() if k in progs)]
+    R += ["", "Viability counts both cell death and arrested division (cells per well at 24 h relative to vehicle).", ""]
+    R += section("All compounds", full, args)
+    R += section(f"Cell count normal at the feature dose (viability >= {args.hard_min_viability:g})", hard, args,
+                 note="Here the cell count at the feature dose carries little warning by construction: can "
+                      "transcription see future toxicity that counting cannot yet?")
     with open(args.out_report, "w") as fh:
         fh.write("\n".join(R) + "\n")
     print("\n".join(R))
+
+
+def analyse(d, progs, args):
+    y = d.toxic.to_numpy()
+    groups = d.compound.to_numpy()
+    lines = d.cell_line.to_numpy()
+    L = pd.get_dummies(d.cell_line, drop_first=True, dtype=float)
+    out = {"rows": int(len(d)), "positives": int(y.sum()), "negatives": int((1 - y).sum()),
+           "compounds": int(d.compound.nunique()), "positives_by_line": d.groupby("cell_line").toxic.sum().astype(int).to_dict()}
+
+    def feats(cols):
+        return pd.concat([L, d[cols]], axis=1).to_numpy(float) if cols else L.to_numpy(float)
+
+    models = {"cell line only": [], "viability at feature dose": ["viability"], "transcriptional shift": ["shift"],
+              "stress programmes": progs, "shift + programmes": progs + ["shift"],
+              "programmes + viability": progs + ["viability"], "all features": progs + ["viability", "shift"]}
+    out["fitted"] = bool(y.sum() >= 5 and (1 - y).sum() >= 5)
+    if not out["fitted"]:
+        return {"info": out}
+    res, perm = {}, {}
+    for name, cols in models.items():
+        if L.shape[1] == 0 and not cols:
+            continue
+        a = cv_auc(feats(cols), y, groups, args.n_repeats, args.seed)
+        res[name] = {"auroc_mean": round(float(a.mean()), 3), "auroc_sd": round(float(a.std()), 3)}
+    rng = np.random.default_rng(args.seed)
+    for name in ["transcriptional shift", "stress programmes", "shift + programmes", "programmes + viability"]:
+        obs = res[name]["auroc_mean"]
+        null = []
+        for _ in range(args.n_perm):
+            yp = permute_within(y, lines, rng)
+            a = cv_auc(feats(models[name]), yp, groups, 1, int(rng.integers(1e9)))
+            if len(a):
+                null.append(a[0])
+        null = np.array(null)
+        perm[name] = {"null_mean": round(float(null.mean()), 3),
+                      "p": round((1 + int((null >= obs).sum())) / (len(null) + 1), 4)}
+    uni = {}
+    rng = np.random.default_rng(args.seed + 1)
+    for p in progs + ["shift"]:
+        v = d[p].to_numpy(float)
+        sign = -1.0 if p == "proliferation" else 1.0
+        ok = ~np.isnan(v)
+        obs = roc_auc_score(y[ok], sign * v[ok])
+        null = np.array([roc_auc_score(yy, sign * v[ok]) for yy in
+                         (permute_within(y[ok], lines[ok], rng) for _ in range(2000))])
+        uni[p] = {"auroc": round(float(obs), 3), "p": round((1 + int((null >= obs).sum())) / 2001, 4)}
+    vv = d.viability.to_numpy(float); ok = ~np.isnan(vv)
+    uni["viability (lower = toxic)"] = {"auroc": round(float(roc_auc_score(y[ok], -vv[ok])), 3), "p": None}
+    m = make_pipeline(SimpleImputer(strategy="median"), StandardScaler(),
+                      LogisticRegression(C=1.0, class_weight="balanced", max_iter=2000))
+    m.fit(feats(progs), y)
+    coefs = dict(zip(list(L.columns) + progs, m[-1].coef_[0].round(3)))
+    out.update(models=res, permutation=perm, univariate=uni,
+               programme_coefficients={k: v for k, v in coefs.items() if k in progs})
+    return {"info": out}
+
+
+def section(title, res, args, note=""):
+    r = res["info"]
+    R = [f"## {title}", ""]
+    if note:
+        R += [note, ""]
+    R += [f"{r['rows']} compound x line rows from {r['compounds']} compounds ({r['positives']} positive, "
+          f"{r['negatives']} negative; positives by line: "
+          + ", ".join(f"{k} {v}" for k, v in r["positives_by_line"].items()) + ").", ""]
+    if not r["fitted"]:
+        return R + ["Fewer than 5 positives or negatives: models not fitted.", ""]
+    R += [f"Grouped by compound, {args.n_repeats} repeats; cell line included in every model.", "",
+          "| model | AUROC (mean ± sd) | permutation null mean | p |", "|---|---|---|---|"]
+    for n, v in r["models"].items():
+        pv = r["permutation"].get(n, {})
+        R.append(f"| {n} | {v['auroc_mean']} ± {v['auroc_sd']} | {pv.get('null_mean', '')} | {pv.get('p', '')} |")
+    R += ["", "| single signal (expected direction, no fitting) | AUROC | permutation p |", "|---|---|---|"]
+    for k, v in sorted(r["univariate"].items(), key=lambda kv: -kv[1]["auroc"]):
+        R.append(f"| {k} | {v['auroc']} | {'' if v['p'] is None else v['p']} |")
+    R += ["", "Standardised coefficients of the programme model (all rows): "
+          + ", ".join(f"{k} {v}" for k, v in r["programme_coefficients"].items()), ""]
+    return R
 
 
 if __name__ == "__main__":

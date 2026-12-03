@@ -133,6 +133,7 @@ stress_programs:
 
 early_warning:
   nontoxic_min_viability: 0.75  # negatives: never cytotoxic and viability at least this at every dose
+  hard_min_viability: 0.9       # second analysis: only compounds whose cell count at the feature dose is still normal
   n_repeats: 20                 # repeated grouped cross-validation
   n_permutations: 200
   seed: 0

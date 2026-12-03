@@ -2,7 +2,7 @@
 
 Dose-dependent single-cell transcriptional responses to 188 compounds, reanalysed from the public sci-Plex3 screen (Srivatsan et al., *Science* 2020) with an end-to-end Snakemake pipeline. Every published claim used here is checked against the authors' own code, and where a method choice changes the answer, the choice is made by a test stated in advance rather than copied.
 
-> **Status:** stages 1 to 3 complete for A549, K562 and MCF7 (188 compounds, 4 doses from 10 nM to 10 µM). The detailed A549 analysis is described below; cross-line results are summarised under key findings. Stage 4 (stress programmes and early warning of toxicity) is built and its results are being added; a model that predicts responses to held-out compounds from chemical structure is next. See [CHANGELOG.md](CHANGELOG.md).
+> **Status:** stages 1 to 3 complete for A549, K562 and MCF7 (188 compounds, 4 doses from 10 nM to 10 µM). The detailed A549 analysis is described below; cross-line results are summarised under key findings. Stage 4 (stress programmes and early warning of toxicity) is complete; a follow-up that restricts the early-warning test to compounds with normal cell counts is running. A model that predicts responses to held-out compounds from chemical structure is next. See [CHANGELOG.md](CHANGELOG.md).
 
 ## 🔑 Key findings
 
@@ -23,6 +23,11 @@ Dose-dependent single-cell transcriptional responses to 188 compounds, reanalyse
 1. **Toxicity calls depend strongly on the plate correction, and a pre-specified test picks the one that reproduces the paper.** The authors' code removes plate effects estimated with a log-link (multiplicative) model by subtraction. Applied as written, that formula calls 69 compounds toxic across the three lines and shifts calls between lines (A549 52 against 17, MCF7 12 against 17). Choosing the correction under which replicates agree best, a rule fixed before looking at the counts, selects a ratio correction that gives 53, matching the published 52. In A549 it also leaves vehicle wells less variable (CV 0.25 against 0.34) and pushes no wells to zero (against 76); raw cell counts agree with it.
 2. **Treating cells as independent overstates weak responses.** Cells in one well share its handling. With wells as the unit of replication, the number of A549 compound-doses whose transcriptome shifts beyond vehicle falls from 616 to 280 of 752, and across lines the dose-dependent gene union falls from 7,714 to 5,439. Strong responders keep most of their genes; many weak ones lose all of theirs.
 3. **Transcription responds at lower doses than cell death.** In A549, judged against vehicle-well noise, 136 of 188 compounds shift transcription at some dose and 30 reduce cell numbers. Where both occur, transcription comes first for 13 compounds, at the same dose for 12, and later for 3. For AR-42 and CUDC-907 the transcriptome moves at 10 nM and cells die only at 10 µM. Profiling flags activity well below cytotoxic doses, the case for transcriptomics in early safety screening.
+
+**Stress programmes and early warning (all three lines).**
+- Programme scores pick out the expected compounds: p53 targets with antimetabolites (raltitrexed, 5-fluorouracil, carmofur), heat shock genes with HSP90 inhibitors, loss of proliferation genes with the most toxic compounds. Across A549 compound-doses, p53 activation tracks lower viability (Spearman -0.20) and proliferation tracks higher viability (+0.43).
+- Can the profile at 1 µM predict toxicity that appears only at 10 µM (49 toxic, 311 non-toxic compound x line pairs, cross-validation grouped by compound)? The cell count at 1 µM predicts best (AUROC 0.88). Transcription alone reaches 0.81 (overall shift, or stress programmes; permutation p = 0.005), useful where cells cannot be counted, but adds nothing once the count is known.
+- The transcriptional warning sign is growth shutdown, not a classical stress response: the overall shift (0.81) and loss of proliferation genes (0.70) predict toxicity, p53, apoptosis and oxidative stress do not, and heat shock, unfolded protein response and DNA repair scores are lower in compounds heading for toxicity, consistent with reduced biosynthesis. Viability here is cells per well at 24 hours, which counts arrested division as well as death.
 
 Caveats are listed under [Limitations](#-limitations).
 
@@ -49,6 +54,12 @@ The A549 figures follow; the same figures for K562 and MCF7 are in [`figures/`](
 **Dose-dependent transcription.** Left: dose-dependent genes per compound with cells or wells as samples, same correction. Middle: viability by dose for the strongest transcriptional responders, with the vehicle-well floor. Right: lowest dose with a transcriptional shift against lowest cytotoxic dose.
 
 ![Dose response](figures/A549_dose_response.png)
+
+**Stress programmes and early warning.** Share of A549 compounds with each programme activated by dose, and each programme's correlation with viability; then cross-validated prediction of top-dose toxicity from one dose below, for all compounds and for compounds whose cell count is still normal.
+
+![Stress programmes](figures/A549_stress_programmes.png)
+
+![Early warning](figures/early_warning.png)
 
 ## 🧬 Pipeline
 
@@ -108,7 +119,7 @@ Any extra arguments go straight to Snakemake, for example `--dry-run` to see the
 
 **Stress programmes.** Eight compact gene sets from the literature: p53 targets, unfolded protein response, integrated stress response, NRF2 oxidative stress, heat shock, DNA repair and replication (many members are also cell-cycle genes, so it partly tracks proliferation), apoptosis and proliferation. Each gene is standardised against vehicle wells and a programme's score is the mean over its expressed genes. A programme is activated at a dose when its score lies beyond every vehicle-well pair in the expected direction.
 
-**Early warning.** For each line, compounds first cytotoxic at the top dose are compared with compounds that are never cytotoxic and keep viability of at least 0.75. Features come from one dose below the top, where the toxic compounds are not yet cytotoxic: programme scores, transcriptional shift and viability. Logistic regression models are compared by AUROC under cross-validation grouped by compound (a compound's three lines always share a fold), with label permutations within each line as the null.
+**Early warning.** For each line, compounds first cytotoxic at the top dose are compared with compounds that are never cytotoxic and keep viability of at least 0.75. Features come from one dose below the top, where the toxic compounds are not yet cytotoxic: programme scores, transcriptional shift and viability. Logistic regression models are compared by AUROC under cross-validation grouped by compound (a compound's three lines always share a fold), with label permutations within each line as the null. The analysis is repeated on compounds whose cell count at the feature dose is still normal (viability at least 0.9), where the count carries little warning by construction.
 
 ## ⚠️ Limitations
 
@@ -118,6 +129,7 @@ Any extra arguments go straight to Snakemake, for example `--dry-run` to see the
 - The well-level test has about 40 samples per compound and less power than the cell-level test, so a gene missing at well level is not proof of a false positive.
 - The authors' published viability may have come from a different version of their code than the one read here: their reported 52 matches a ratio correction, not the subtraction formula in `bin/dose_response.R` applied as written. The comparison shows the sensitivity of the calls, not an error in the published figure.
 - The paper's 6,238 dose-dependent genes may have been corrected over all three lines together; here Holm is applied per line, which is less strict and may explain part of the higher union.
+- The early-warning positives are uneven across lines (K562 33, A549 12, MCF7 4), so K562 drives much of the result.
 - The stress gene sets are compact, curated lists rather than full Hallmark or Reactome collections; extending to those is straightforward.
 - Cell counts from hashing measure recovered cells, which reflects viability but also capture and hash quality.
 

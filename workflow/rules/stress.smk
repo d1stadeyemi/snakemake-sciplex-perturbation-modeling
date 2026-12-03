@@ -58,7 +58,8 @@ rule early_warning:
         runtime=60,
     shell:
         "python {input.code} --scores {input.scores} --summaries {input.summaries} "
-        "--nontoxic-min {params.ew[nontoxic_min_viability]} --n-repeats {params.ew[n_repeats]} "
+        "--nontoxic-min {params.ew[nontoxic_min_viability]} --hard-min-viability {params.ew[hard_min_viability]} "
+        "--n-repeats {params.ew[n_repeats]} "
         "--n-perm {params.ew[n_permutations]} --seed {params.ew[seed]} "
         "--out-table {output.table} --out-plot {output.plot} --out-report {output.report} "
         "--out-json {output.info} > {log} 2>&1 && cp {output.plot} {output.figure}"

@@ -120,3 +120,9 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
   - Checked on synthetic data with one informative programme: it is recovered (AUROC 0.85), and the uninformative signals stay at 0.5.
 - README: stage 4 in the pipeline table, methods and limitations.
 
+### Stage 4b: early warning where the cell count is still normal
+
+- `early_warning.py` repeats every model on compounds whose viability at the feature dose is at least `early_warning.hard_min_viability` (0.9). There the cell count carries little warning by construction, so this asks whether transcription sees toxicity that counting cannot yet.
+- Adds a shift + programmes model and permutation tests for the shift and programme models; the figure shows both analyses.
+- README: stage 4 findings (all compounds), figures and limitations.
+

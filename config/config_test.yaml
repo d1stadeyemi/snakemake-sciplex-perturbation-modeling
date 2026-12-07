@@ -107,5 +107,6 @@ prediction:
   curated_smiles: config/curated_smiles.tsv   # names PubChem cannot resolve; blank to skip
   toxic_threshold: 0.5        # toxic: viability below this at any dose
   n_bits: 1024                # Morgan fingerprint length
+  tanimoto_cutoff: 0.4        # Butina clustering for the similarity holdout
   n_repeats: 10
   seed: 0

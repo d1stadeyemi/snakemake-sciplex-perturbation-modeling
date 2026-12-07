@@ -134,3 +134,11 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - Checked on 60 real molecules from three scaffold families with family-driven toxicity: structure-based features recover it (AUROC 0.81 against a 0.49 cell-line baseline), and descriptors degrade under scaffold holdout (0.71) as expected, while fingerprints hold up.
 - README rewritten as a narrative: the question the screen can answer, what reproduces, the three results that go beyond the paper, and prediction from structure.
 
+### Stage 5b: holdout schemes that actually test generalisation
+
+- `predict_response.py` adds two holdout schemes: Butina clusters of Tanimoto distance (`prediction.tanimoto_cutoff`, default 0.4), which keeps genuine analogues in the same fold, and target class, which leaves a whole mechanism unseen in training.
+- Scaffold holdout is kept but no longer described as the hard test: 169 of 188 compounds have their own Murcko scaffold, so it is close to holding out single compounds. The report and README say so.
+- Adds descriptor importances from a random forest fitted on all rows, and simplifies the figure to one bar per holdout scheme using the better model per cell.
+- Checked on the synthetic panel where toxicity is entirely family-driven: performance collapses from 0.82 to around 0.3 to 0.5 under target-class holdout, so the scheme discriminates as intended.
+- README: stage 5 results, the dissociation between predicting transcriptional magnitude and predicting toxicity, and the scaffold caveat.
+

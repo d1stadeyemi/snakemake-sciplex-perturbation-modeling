@@ -53,6 +53,6 @@ rule predict_response:
     shell:
         "python {input.code} --scores {input.scores} --smiles {input.smiles} "
         "--toxic-threshold {params.pr[toxic_threshold]} --n-bits {params.pr[n_bits]} "
-        "--n-repeats {params.pr[n_repeats]} --seed {params.pr[seed]} "
+        "--n-repeats {params.pr[n_repeats]} --tanimoto-cutoff {params.pr[tanimoto_cutoff]} --seed {params.pr[seed]} "
         "--out-table {output.table} --out-plot {output.plot} --out-report {output.report} "
         "--out-json {output.info} > {log} 2>&1 && cp {output.plot} {output.figure}"

@@ -15,13 +15,17 @@ Feature sets, each compared on the same folds:
 
 Models: logistic or ridge regression, and a random forest.
 
-Held-out compounds are grouped two ways:
+Held-out compounds are grouped four ways, from easiest to hardest:
   by compound        a compound's three cell lines always share a fold
-  by scaffold        whole Bemis-Murcko scaffolds (the ring core of a molecule)
-                     are held out, so a close analogue of a test compound is
-                     never in training. This is the honest test of whether the
-                     model generalises to new chemistry rather than memorising
-                     families such as the HDAC inhibitors.
+  by scaffold        whole Bemis-Murcko scaffolds (the ring core). In this panel
+                     almost every compound has its own scaffold, so this is barely
+                     harder than holding out by compound; it is reported for
+                     completeness rather than as a test of generalisation
+  by similarity      Butina clusters of Tanimoto distance (--tanimoto-cutoff), so
+                     genuine analogues are held out together
+  by target class    a whole mechanism is unseen in training, which asks whether a
+                     response can be predicted for a mode of action never observed
+
 """
 import argparse
 import json
@@ -66,6 +70,27 @@ def featurise(smiles, n_bits=1024, radius=2):
     return np.vstack(fps), pd.DataFrame(desc, columns=cols), np.array(scaf), np.array(ok)
 
 
+def similarity_clusters(fp, cutoff=0.4):
+    """Butina clusters of Tanimoto distance; analogues land in the same cluster."""
+    from rdkit import DataStructs
+    from rdkit.Chem import rdMolDescriptors  # noqa: F401  (ensures RDKit is importable)
+    from rdkit.ML.Cluster import Butina
+    bv = []
+    for row in fp:
+        b = DataStructs.ExplicitBitVect(len(row))
+        b.SetBitsFromList([int(i) for i in np.flatnonzero(row)])
+        bv.append(b)
+    dists = []
+    for i in range(1, len(bv)):
+        dists.extend(1 - np.asarray(DataStructs.BulkTanimotoSimilarity(bv[i], bv[:i])))
+    clusters = Butina.ClusterData(dists, len(bv), cutoff, isDistData=True)
+    out = np.empty(len(bv), dtype=object)
+    for k, members in enumerate(clusters):
+        for m in members:
+            out[m] = f"cluster{k}"
+    return out
+
+
 def grouped_cv(X, y, groups, model_fn, task, n_repeats, seed, n_splits=5):
     rng = np.random.default_rng(seed)
     ug = np.unique(groups)
@@ -97,6 +122,8 @@ def main():
     ap.add_argument("--smiles", required=True)
     ap.add_argument("--toxic-threshold", type=float, default=0.5)
     ap.add_argument("--n-bits", type=int, default=1024)
+    ap.add_argument("--tanimoto-cutoff", type=float, default=0.4,
+                    help="Butina distance cutoff for the similarity holdout")
     ap.add_argument("--n-repeats", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out-table", required=True)
@@ -160,7 +187,12 @@ def main():
                                                                            class_weight="balanced", random_state=0, n_jobs=-1),
                                 "shift": lambda: RandomForestRegressor(n_estimators=400, min_samples_leaf=3,
                                                                        random_state=0, n_jobs=-1)}}
-    groupings = {"compound": use.compound.to_numpy(), "scaffold": use.scaffold.to_numpy()}
+    clusters = similarity_clusters(fp, args.tanimoto_cutoff)
+    use["similarity_cluster"] = clusters
+    groupings = {"compound": use.compound.to_numpy(), "scaffold": use.scaffold.to_numpy(),
+                 "similarity": clusters, "target class": tgt.to_numpy()}
+    info["similarity_clusters"] = int(pd.Series(clusters).nunique())
+    info["target_classes"] = int(tgt.nunique())
 
     rows = []
     for task, metric in [("toxicity", "AUROC"), ("shift", "Pearson r")]:
@@ -178,44 +210,68 @@ def main():
                                      "model": mname, "score": round(float(s.mean()), 3), "sd": round(float(s.std()), 3)})
     res = pd.DataFrame(rows, columns=["task", "metric", "held out by", "features", "model", "score", "sd"])
 
+    imp = {}
+    for task in ["toxicity", "shift"]:
+        if task == "toxicity" and (use.toxicity.sum() < 5 or (1 - use.toxicity).sum() < 5):
+            continue
+        m = models["random forest"][task]()
+        m.fit(np.hstack([L, D]), use[task].to_numpy(float))
+        names = [f"cell_line_{i}" for i in range(L.shape[1])] + list(desc.columns)
+        imp[task] = dict(sorted(zip(names, m.feature_importances_.round(3)), key=lambda kv: -kv[1]))
+    info["descriptor_importance"] = imp
     info["results"] = res.to_dict(orient="records")
     with open(args.out_json, "w") as fh:
         json.dump(info, fh, indent=1, default=str)
 
     fig, ax = plt.subplots(1, 2, figsize=(15, 5.5))
+    order = ["compound", "scaffold", "similarity", "target class"]
     for k, (task, lim, ref) in enumerate([("toxicity", (0.3, 1.0), 0.5), ("shift", (-0.2, 1.0), 0.0)]):
         t = res[res.task == task]
         if not len(t):
             ax[k].axis("off"); continue
-        piv = t.pivot_table(index="features", columns=["held out by", "model"], values="score")
-        piv = piv.reindex([f for f in sets if f in piv.index])
+        best = (t.sort_values("model", key=lambda c: c.ne("random forest"))
+                .drop_duplicates(["features", "held out by"]))
+        piv = best.pivot_table(index="features", columns="held out by", values="score")
+        piv = piv.reindex(index=[f for f in sets if f in piv.index],
+                          columns=[g for g in order if g in piv.columns])
         pos = np.arange(len(piv))
         w = 0.8 / max(piv.shape[1], 1)
         for j, col in enumerate(piv.columns):
-            ax[k].barh(pos + j * w, piv[col].to_numpy(), w, label=f"{col[0]} / {col[1]}")
+            ax[k].barh(pos + j * w, piv[col].to_numpy(), w, label=col)
         ax[k].set_yticks(pos + w * (piv.shape[1] - 1) / 2, piv.index)
         ax[k].axvline(ref, c="grey", ls="--")
         ax[k].set(xlim=lim, xlabel=t.metric.iloc[0],
-                  title=f"Predicting {task} of held-out compounds from structure")
-        ax[k].legend(fontsize=7, title="held out by / model")
+                  title=f"Predicting {task} of held-out compounds\n(best model per cell)")
+        ax[k].legend(fontsize=7, title="held out by")
     fig.tight_layout(); fig.savefig(args.out_plot, dpi=120); plt.close(fig)
 
     R = ["# Predicting responses of held-out compounds from chemical structure", "",
          f"{info['compounds_with_structure']} of {info['compounds_total']} compounds resolved to a structure; "
          f"{info['rows']} compound x cell line rows from {info['compounds']} compounds over "
-         f"{info['scaffolds']} distinct scaffolds; {info['fingerprint_bits_used']} fingerprint bits used.", "",
+         f"{info['scaffolds']} distinct scaffolds, {info['similarity_clusters']} similarity clusters and "
+         f"{info['target_classes']} target classes; {info['fingerprint_bits_used']} fingerprint bits used.", "",
          "Toxicity means viability below "
          f"{args.toxic_threshold:g} at any dose ({info['toxic_rows']} of {info['rows']} rows). Shift is log10 of the "
          "largest transcriptional shift over doses. Cell line is a feature in every model, so 'cell line only' is the "
-         "baseline to beat. Holding out whole scaffolds is the harder and more honest test: no close analogue of a "
-         "test compound is in training.", ""]
+         "baseline to beat.", "",
+         "Four holdout schemes, from easiest to hardest. By compound keeps a compound's cell lines together. "
+         f"By scaffold holds out whole ring cores, but with {info['scaffolds']} scaffolds for {info['compounds']} "
+         "compounds nearly every compound has its own, so it is barely harder than by compound. By similarity holds "
+         f"out Butina clusters of Tanimoto distance (cutoff {args.tanimoto_cutoff:g}), which keeps genuine analogues "
+         "together. By target class leaves a whole mechanism unseen in training, which asks whether the response of a "
+         "mode of action never observed can be predicted.", ""]
     for task in ["toxicity", "shift"]:
         t = res[res.task == task]
         if not len(t):
             continue
         R += [f"## {task.capitalize()} ({t.metric.iloc[0]})", "",
               t.pivot_table(index="features", columns=["held out by", "model"], values="score")
-              .reindex([f for f in sets if f in t.features.values]).to_markdown(), ""]
+              .reindex(index=[f for f in sets if f in t.features.values])
+              .reindex(columns=[g for g in order if g in t["held out by"].values], level=0).to_markdown(), ""]
+        if task in info.get("descriptor_importance", {}):
+            top = list(info["descriptor_importance"][task].items())[:5]
+            R += ["Most important descriptors (random forest, all rows): "
+                  + ", ".join(f"{k} {v}" for k, v in top if not k.startswith("cell_line_")), ""]
     with open(args.out_report, "w") as fh:
         fh.write("\n".join(R) + "\n")
     print("\n".join(R))

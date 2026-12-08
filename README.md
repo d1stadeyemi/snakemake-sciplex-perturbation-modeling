@@ -68,7 +68,15 @@ How compounds are held out turns out to matter more than which model is used, an
 | Transcriptional shift (Pearson r) | 0.61 | **0.23** |
 | Toxicity (AUROC) | 0.65 | **0.61** |
 
-**Transcriptional magnitude looks highly predictable, but mostly because models recognise chemical families.** Fingerprints plus descriptors reach r = 0.61 when single compounds are held out and hold at 0.58 under scaffold and similarity holdout, which sounds like generalisation. It is not: this compound panel is chemically diverse, so 169 of 188 compounds have their own scaffold and 177 fall in their own similarity cluster even at a loose cutoff. Those schemes are therefore barely harder than holding out one compound at a time. Once a whole mechanism is held out, performance falls to r = 0.23, and fingerprints alone fall to 0.12. Most of the apparent predictive power was recognising that a compound belongs to a family already seen.
+**Transcriptional magnitude looks highly predictable, but mostly because models recognise chemical families.** Making the holdout progressively stricter takes the signal apart. Fingerprints plus descriptors reach r = 0.61 when single compounds are held out, and barely move under scaffold holdout, which sounds like generalisation. It is not: the panel is chemically diverse, so 169 of 188 compounds have a scaffold of their own and that scheme is close to holding out one compound at a time. Grouping chemically similar compounds together does start to bite, and holding out a whole mechanism removes almost all of it.
+
+| Held out by (clusters) | compound (188) | scaffold (169) | similar, strict (177) | similar, loose (121) | target class (67) |
+|---|---|---|---|---|---|
+| Shift, fingerprint + descriptors (r) | 0.61 | 0.58 | 0.58 | 0.51 | **0.22** |
+| Shift, fingerprint alone (r) | 0.54 | 0.52 | 0.51 | 0.43 | **0.12** |
+| Toxicity, descriptors (AUROC) | 0.64 | 0.63 | 0.65 | 0.65 | **0.61** |
+
+Read along the top row: the more the training set is stripped of compounds resembling the test set, the less of the transcriptional signal survives. Most of the apparent predictive power was recognising that a compound belongs to a family already seen.
 
 **Toxicity has a lower ceiling but generalises to mechanisms never seen.** The best model reaches only AUROC 0.65, yet physicochemical descriptors alone score 0.64 when compounds are held out and still 0.61 when an entire target class is held out, essentially no loss. The important descriptors are molecular weight, polar surface area and lipophilicity: larger, greasier molecules are more often cytotoxic, which is a long-standing rule of thumb in medicinal chemistry and does not depend on knowing the mechanism. Fingerprints add nothing here and slightly hurt.
 
@@ -189,7 +197,7 @@ Extra arguments pass straight to Snakemake, for example `--dry-run` to list the 
 - The authors' published viability may come from a different version of their code than the one read here: their 52 matches a ratio correction, not the subtraction formula in `bin/dose_response.R` applied as written.
 - The paper's 6,238 dose-dependent genes may have been corrected over all three lines together; Holm is applied per line here, which is less strict.
 - The stress gene sets are compact curated lists rather than full Hallmark or Reactome collections.
-- Scaffold and similarity holdout are both weaker than they sound on this panel: 169 of 188 compounds have their own Murcko scaffold and 177 fall in their own similarity cluster, so both are close to holding out single compounds. Only the target-class scheme is a genuinely harder test.
+- Scaffold holdout is weaker than it sounds on this panel: 169 of 188 compounds have their own Murcko scaffold, so it is close to holding out single compounds. Strict similarity clustering is much the same (177 clusters); the loose cutoff (121) and target class (67) are the schemes that actually test generalisation.
 - Under target-class holdout the target-class feature is uninformative by construction, since the held-out class never appears in training; that cell of the table is not a finding.
 - Toxicity in the prediction stage is "viability below 0.5 at any dose", so it inherits the sensitivity to plate correction described above.
 - Cell counts from hashing measure recovered cells, which reflects viability but also capture and hash quality.

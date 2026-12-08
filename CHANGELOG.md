@@ -147,3 +147,8 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - `predict_response.py` takes a list of Butina cutoffs (`prediction.tanimoto_cutoffs`, default 0.4 and 0.7) and reports one similarity holdout per value, with the cluster count, so a scheme that leaves mostly singletons is visible rather than assumed to be strict.
 - The report notes that under target-class holdout the target-class feature is uninformative by construction.
 - README: the stage 5 conclusion is corrected, with a table showing how performance falls as the holdout is made stricter. Transcriptional-shift prediction looked robust under scaffold and similarity holdout, but those schemes are near-singleton on this diverse panel; under target-class holdout it falls from r = 0.61 to 0.23, so most of the signal was family recognition. Toxicity prediction is weaker (AUROC 0.65) but descriptor-driven and nearly unchanged under target-class holdout (0.61), so it generalises to unseen mechanisms.
+
+### README: at-a-glance summary
+
+- Adds a scale and methods table near the top (workflow, single-cell, statistics, machine learning, cheminformatics, validation), so the technical content is visible without reading the methods section.
+

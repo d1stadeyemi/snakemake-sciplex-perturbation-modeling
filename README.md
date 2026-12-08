@@ -6,6 +6,18 @@ A reanalysis of sci-Plex3 (Srivatsan et al., *Science* 2020), a single-cell scre
 
 The screen is a good setting for a translational safety question. Each compound was given at 10 nM, 100 nM, 1 µM and 10 µM, and every cell carries both a transcriptome and, through hashing, a count of how many cells survived in its well. So the same experiment reports what a drug does to gene expression and what it does to cell number, at matched doses. That makes it possible to ask when transcription reacts relative to when cells stop growing or die.
 
+### At a glance
+
+| | |
+|---|---|
+| **Scale** | 188 compounds x 4 doses x 3 cell lines; 380,000 cells, 4,608 wells, 1.1 million compound-by-gene statistical tests |
+| **Workflow** | Snakemake 9 on SLURM, per-rule conda environments, one-command deployment, resumable, every script tracked as a rule input so edits reproduce correctly |
+| **Single-cell** | scanpy, anndata, scipy.sparse; PCA with covariate regression, kNN graphs, Leiden clustering, UMAP, pseudobulk aggregation |
+| **Statistics** | quasi-Poisson GLMs vectorised over genes (validated against statsmodels), four-parameter log-logistic dose-response fitting, Holm and Benjamini-Hochberg correction, Lin's concordance, permutation nulls built from vehicle wells |
+| **Machine learning** | scikit-learn: logistic and ridge regression, random forests; grouped cross-validation with four holdout designs, label-permutation nulls, class balancing, feature importances |
+| **Cheminformatics** | RDKit: Morgan fingerprints, physicochemical descriptors, Murcko scaffolds, Butina similarity clustering; PubChem name resolution with caching |
+| **Validation** | every analysis stage checked against published benchmarks; each new method tested on synthetic data with a known answer before being trusted on real data |
+
 > **Status:** complete for A549, K562 and MCF7. Each stage writes a markdown report stating its numbers next to the published figure it is compared with. See [CHANGELOG.md](CHANGELOG.md) for the development history, including the method choices that changed along the way.
 
 ---
@@ -183,7 +195,7 @@ Extra arguments pass straight to Snakemake, for example `--dry-run` to list the 
 
 **Early warning.** Compounds first cytotoxic at the top dose are compared with compounds that are never cytotoxic and keep viability of at least 0.75. Features come from one dose below the top: programme scores, transcriptional shift and viability. Logistic models are compared by AUROC under cross-validation grouped by compound, with label permutations within each line as the null. The analysis is repeated on compounds whose cell count at the feature dose is still normal (viability at least 0.9).
 
-**Prediction from structure.** Compound names are resolved to SMILES through PubChem, trying the full name, the name without salt words, and each alias in brackets, keeping the largest fragment; unresolved names can be supplied in `config/curated_smiles.tsv`. Features are Morgan fingerprints (radius 2, 1024 bits, bits present in at least five rows) and seven descriptors, with cell line always included so that a cell-line-only model is the baseline. Logistic or ridge regression and random forests are compared under cross-validation grouped four ways: by compound, by Murcko scaffold, by Butina cluster of chemically similar compounds at two cutoffs, and by target class. Descriptor importances come from a random forest fitted on all rows.
+**Prediction from structure.** Compound names are resolved to SMILES through PubChem, trying the full name, the name without salt words, and each alias in brackets, keeping the largest fragment; unresolved names can be supplied in `config/curated_smiles.tsv`. Features are Morgan fingerprints (radius 2, 1024 bits, bits present in at least five rows) and seven descriptors, with cell line always included so that a cell-line-only model is the baseline. Logistic or ridge regression and random forests are compared under cross-validation grouped by compound, by Murcko scaffold, by Butina cluster of chemically similar compounds at two cutoffs, and by target class. Descriptor importances come from a random forest fitted on all rows.
 
 ---
 

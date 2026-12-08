@@ -142,3 +142,9 @@ Principle: the paper is the benchmark, not the method. Where our method differs 
 - Checked on the synthetic panel where toxicity is entirely family-driven: performance collapses from 0.82 to around 0.3 to 0.5 under target-class holdout, so the scheme discriminates as intended.
 - README: stage 5 results, the dissociation between predicting transcriptional magnitude and predicting toxicity, and the scaffold caveat.
 
+### Stage 5c: similarity cutoffs and the corrected reading of stage 5
+
+- `predict_response.py` takes a list of Butina cutoffs (`prediction.tanimoto_cutoffs`, default 0.4 and 0.7) and reports one similarity holdout per value, with the cluster count, so a scheme that leaves mostly singletons is visible rather than assumed to be strict.
+- The report notes that under target-class holdout the target-class feature is uninformative by construction.
+- README: the stage 5 conclusion is corrected. Transcriptional-shift prediction looked robust under scaffold and similarity holdout, but those schemes are near-singleton on this diverse panel; under target-class holdout it falls from r = 0.61 to 0.23, so most of the signal was family recognition. Toxicity prediction is weaker (AUROC 0.65) but descriptor-driven and nearly unchanged under target-class holdout (0.61), so it generalises to unseen mechanisms.
+

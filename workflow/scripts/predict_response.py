@@ -21,8 +21,9 @@ Held-out compounds are grouped four ways, from easiest to hardest:
                      almost every compound has its own scaffold, so this is barely
                      harder than holding out by compound; it is reported for
                      completeness rather than as a test of generalisation
-  by similarity      Butina clusters of Tanimoto distance (--tanimoto-cutoff), so
-                     genuine analogues are held out together
+  by similarity      Butina clusters of chemically similar compounds, one holdout
+                     per --tanimoto-cutoffs value; on a diverse panel even a loose
+                     cutoff can leave mostly singletons, which this reports
   by target class    a whole mechanism is unseen in training, which asks whether a
                      response can be predicted for a mode of action never observed
 
@@ -122,8 +123,8 @@ def main():
     ap.add_argument("--smiles", required=True)
     ap.add_argument("--toxic-threshold", type=float, default=0.5)
     ap.add_argument("--n-bits", type=int, default=1024)
-    ap.add_argument("--tanimoto-cutoff", type=float, default=0.4,
-                    help="Butina distance cutoff for the similarity holdout")
+    ap.add_argument("--tanimoto-cutoffs", type=float, nargs="+", default=[0.4, 0.7],
+                    help="Butina distance cutoffs; one similarity holdout per value (larger groups more compounds)")
     ap.add_argument("--n-repeats", type=int, default=10)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--out-table", required=True)
@@ -187,11 +188,14 @@ def main():
                                                                            class_weight="balanced", random_state=0, n_jobs=-1),
                                 "shift": lambda: RandomForestRegressor(n_estimators=400, min_samples_leaf=3,
                                                                        random_state=0, n_jobs=-1)}}
-    clusters = similarity_clusters(fp, args.tanimoto_cutoff)
-    use["similarity_cluster"] = clusters
-    groupings = {"compound": use.compound.to_numpy(), "scaffold": use.scaffold.to_numpy(),
-                 "similarity": clusters, "target class": tgt.to_numpy()}
-    info["similarity_clusters"] = int(pd.Series(clusters).nunique())
+    groupings = {"compound": use.compound.to_numpy(), "scaffold": use.scaffold.to_numpy()}
+    info["similarity_clusters"] = {}
+    for cut in args.tanimoto_cutoffs:
+        cl_ = similarity_clusters(fp, cut)
+        use[f"similarity_cluster_{cut:g}"] = cl_
+        groupings[f"similarity {cut:g}"] = cl_
+        info["similarity_clusters"][f"{cut:g}"] = int(pd.Series(cl_).nunique())
+    groupings["target class"] = tgt.to_numpy()
     info["target_classes"] = int(tgt.nunique())
 
     rows = []
@@ -224,7 +228,7 @@ def main():
         json.dump(info, fh, indent=1, default=str)
 
     fig, ax = plt.subplots(1, 2, figsize=(15, 5.5))
-    order = ["compound", "scaffold", "similarity", "target class"]
+    order = ["compound", "scaffold"] + [f"similarity {c:g}" for c in args.tanimoto_cutoffs] + ["target class"]
     for k, (task, lim, ref) in enumerate([("toxicity", (0.3, 1.0), 0.5), ("shift", (-0.2, 1.0), 0.0)]):
         t = res[res.task == task]
         if not len(t):
@@ -248,18 +252,23 @@ def main():
     R = ["# Predicting responses of held-out compounds from chemical structure", "",
          f"{info['compounds_with_structure']} of {info['compounds_total']} compounds resolved to a structure; "
          f"{info['rows']} compound x cell line rows from {info['compounds']} compounds over "
-         f"{info['scaffolds']} distinct scaffolds, {info['similarity_clusters']} similarity clusters and "
+         f"{info['scaffolds']} distinct scaffolds, "
+         + ", ".join(f"{v} clusters at Tanimoto distance {k}" for k, v in info["similarity_clusters"].items())
+         + f" and "
          f"{info['target_classes']} target classes; {info['fingerprint_bits_used']} fingerprint bits used.", "",
          "Toxicity means viability below "
          f"{args.toxic_threshold:g} at any dose ({info['toxic_rows']} of {info['rows']} rows). Shift is log10 of the "
          "largest transcriptional shift over doses. Cell line is a feature in every model, so 'cell line only' is the "
          "baseline to beat.", "",
-         "Four holdout schemes, from easiest to hardest. By compound keeps a compound's cell lines together. "
+         "Holdout schemes, from easiest to hardest. By compound keeps a compound's cell lines together. "
          f"By scaffold holds out whole ring cores, but with {info['scaffolds']} scaffolds for {info['compounds']} "
          "compounds nearly every compound has its own, so it is barely harder than by compound. By similarity holds "
-         f"out Butina clusters of Tanimoto distance (cutoff {args.tanimoto_cutoff:g}), which keeps genuine analogues "
-         "together. By target class leaves a whole mechanism unseen in training, which asks whether the response of a "
-         "mode of action never observed can be predicted.", ""]
+         "out Butina clusters of chemically similar compounds, at each cutoff listed above; a larger distance cutoff "
+         "groups more compounds together, and where the panel is chemically diverse even a loose cutoff leaves mostly "
+         "singletons, in which case this scheme is no harder than holding out single compounds. By target class leaves "
+         "a whole mechanism unseen in training, which asks whether the response of a mode of action never observed can "
+         "be predicted. Note that the target-class feature row under target-class holdout is uninformative by "
+         "construction: the held-out class never appears in training.", ""]
     for task in ["toxicity", "shift"]:
         t = res[res.task == task]
         if not len(t):

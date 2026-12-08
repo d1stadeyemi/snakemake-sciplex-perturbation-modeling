@@ -59,18 +59,20 @@ This fits what viability means here: cells per well after 24 hours counts arrest
 
 ### Predicting a new compound's response from its structure
 
-The last stage asks whether a compound's effect can be anticipated before testing it. All 188 names resolved to a structure through PubChem; these become Morgan fingerprints and seven physicochemical descriptors, used to predict both toxicity and the size of the transcriptional shift, with the cell line always included so that a cell-line-only model is the baseline.
+The last stage asks whether a compound's effect can be anticipated before testing it. All 188 names resolved to a structure through PubChem; these become Morgan fingerprints and seven physicochemical descriptors, used to predict both toxicity and the size of the transcriptional shift, with the cell line always included so that a cell-line-only model is the baseline (AUROC 0.52 for toxicity, r = −0.05 for the shift).
 
-**The magnitude of a transcriptional response is more predictable from chemistry than toxicity is.**
+How compounds are held out turns out to matter more than which model is used, and it changes the conclusion.
 
-| Task | Best from structure | Cell line only |
+| | Held out by compound | Held out by target class |
 |---|---|---|
-| Transcriptional shift | r = 0.61 (fingerprint + descriptors, random forest) | r = −0.05 |
-| Toxicity | AUROC 0.67 (target class) | 0.52 |
+| Transcriptional shift (Pearson r) | 0.61 | **0.23** |
+| Toxicity (AUROC) | 0.65 | **0.61** |
 
-The two tasks also draw on different information. For the transcriptional shift, structure beats the mechanism label (fingerprints 0.54 against target class 0.46, and 0.61 combined): the chemistry carries signal the annotation does not. For toxicity the order reverses, with target class ahead of fingerprints (0.67 against 0.61) and plain descriptors nearly as good as anything (0.64). Perturbation magnitude behaves like a chemical property; cytotoxicity behaves like a property of the mechanism.
+**Transcriptional magnitude looks highly predictable, but mostly because models recognise chemical families.** Fingerprints plus descriptors reach r = 0.61 when single compounds are held out and hold at 0.58 under scaffold and similarity holdout, which sounds like generalisation. It is not: this compound panel is chemically diverse, so 169 of 188 compounds have their own scaffold and 177 fall in their own similarity cluster even at a loose cutoff. Those schemes are therefore barely harder than holding out one compound at a time. Once a whole mechanism is held out, performance falls to r = 0.23, and fingerprints alone fall to 0.12. Most of the apparent predictive power was recognising that a compound belongs to a family already seen.
 
-How compounds are held out matters more than the model. Four schemes are reported. Holding out whole Bemis-Murcko scaffolds sounds strict but is not, because 169 of 188 compounds have a scaffold of their own, so it is barely harder than holding out single compounds. Holding out Butina clusters of chemically similar compounds keeps genuine analogues together, and holding out an entire target class asks the question a safety team would: can the response of a mechanism never seen in training be predicted at all? The gap between the easy and hard schemes is the honest measure of how much the models generalise rather than recognise familiar chemotypes.
+**Toxicity has a lower ceiling but generalises to mechanisms never seen.** The best model reaches only AUROC 0.65, yet physicochemical descriptors alone score 0.64 when compounds are held out and still 0.61 when an entire target class is held out, essentially no loss. The important descriptors are molecular weight, polar surface area and lipophilicity: larger, greasier molecules are more often cytotoxic, which is a long-standing rule of thumb in medicinal chemistry and does not depend on knowing the mechanism. Fingerprints add nothing here and slightly hurt.
+
+So the two tasks fail in opposite ways. Predicting how much a compound perturbs the transcriptome works well within known chemistry and poorly outside it. Predicting whether a compound is cytotoxic works only modestly, but what it learns is a general physicochemical property that transfers to new mechanisms. For a screening programme, the second is the more useful kind of model even though its numbers look worse, and that distinction only becomes visible under the harder holdout.
 
 ---
 
@@ -104,7 +106,7 @@ How compounds are held out matters more than the model. Four schemes are reporte
 
 ![Early warning](figures/early_warning.png)
 
-**Prediction from structure.** Toxicity and transcriptional shift of held-out compounds under four holdout schemes, from holding out single compounds to holding out a whole target class.
+**Prediction from structure.** Toxicity and transcriptional shift of held-out compounds, from holding out single compounds to holding out a whole target class.
 
 ![Prediction](figures/prediction.png)
 
@@ -173,7 +175,7 @@ Extra arguments pass straight to Snakemake, for example `--dry-run` to list the 
 
 **Early warning.** Compounds first cytotoxic at the top dose are compared with compounds that are never cytotoxic and keep viability of at least 0.75. Features come from one dose below the top: programme scores, transcriptional shift and viability. Logistic models are compared by AUROC under cross-validation grouped by compound, with label permutations within each line as the null. The analysis is repeated on compounds whose cell count at the feature dose is still normal (viability at least 0.9).
 
-**Prediction from structure.** Compound names are resolved to SMILES through PubChem, trying the full name, the name without salt words, and each alias in brackets, keeping the largest fragment; unresolved names can be supplied in `config/curated_smiles.tsv`. Features are Morgan fingerprints (radius 2, 1024 bits, bits present in at least five rows) and seven descriptors, with cell line always included so that a cell-line-only model is the baseline. Logistic or ridge regression and random forests are compared under cross-validation grouped four ways: by compound, by Murcko scaffold, by Butina cluster of Tanimoto distance (cutoff 0.4, so analogues share a fold), and by target class. Descriptor importances come from a random forest fitted on all rows.
+**Prediction from structure.** Compound names are resolved to SMILES through PubChem, trying the full name, the name without salt words, and each alias in brackets, keeping the largest fragment; unresolved names can be supplied in `config/curated_smiles.tsv`. Features are Morgan fingerprints (radius 2, 1024 bits, bits present in at least five rows) and seven descriptors, with cell line always included so that a cell-line-only model is the baseline. Logistic or ridge regression and random forests are compared under cross-validation grouped four ways: by compound, by Murcko scaffold, by Butina cluster of chemically similar compounds at two cutoffs, and by target class. Descriptor importances come from a random forest fitted on all rows.
 
 ---
 
@@ -187,7 +189,8 @@ Extra arguments pass straight to Snakemake, for example `--dry-run` to list the 
 - The authors' published viability may come from a different version of their code than the one read here: their 52 matches a ratio correction, not the subtraction formula in `bin/dose_response.R` applied as written.
 - The paper's 6,238 dose-dependent genes may have been corrected over all three lines together; Holm is applied per line here, which is less strict.
 - The stress gene sets are compact curated lists rather than full Hallmark or Reactome collections.
-- Scaffold holdout is weaker than it sounds here: 169 of 188 compounds have their own Murcko scaffold, so it is close to holding out single compounds. The similarity and target-class schemes are the informative ones.
+- Scaffold and similarity holdout are both weaker than they sound on this panel: 169 of 188 compounds have their own Murcko scaffold and 177 fall in their own similarity cluster, so both are close to holding out single compounds. Only the target-class scheme is a genuinely harder test.
+- Under target-class holdout the target-class feature is uninformative by construction, since the held-out class never appears in training; that cell of the table is not a finding.
 - Toxicity in the prediction stage is "viability below 0.5 at any dose", so it inherits the sensitivity to plate correction described above.
 - Cell counts from hashing measure recovered cells, which reflects viability but also capture and hash quality.
 
